@@ -1,0 +1,114 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.png">
+    <img src="docs/logo-light.png" alt="Vybe" width="420">
+  </picture>
+</p>
+
+# Vybe
+
+A fast, lightweight Plex client for Android TV and Amazon Fire TV.
+
+> **New:** Vybe is brand new and still being tested, so expect a few rough edges. Bug reports, ideas and feedback are very welcome: please [open an issue](../../issues).
+
+Vybe is built for speed on low-powered streaming sticks. It draws each screen itself instead of using heavy UI toolkits, saves your Home screen so it appears instantly, and searches a local list of your titles rather than waiting on the server.
+
+On a Fire TV Stick 4K Max, compared with the official Plex app:
+
+| | Vybe | Plex |
+|---|---|---|
+| App open | 0.25 s | 0.67 s |
+| Home screen filled | under 1 s | 7–8 s |
+| Memory used | 65 MB | 269 MB |
+| Slow frames while scrolling | 2.7 % | 7.9 % |
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Home](docs/screenshots/home.jpg) | ![Side menu](docs/screenshots/menu.jpg) |
+| Home | Side menu |
+| ![Movies library](docs/screenshots/movies.jpg) | ![Film page](docs/screenshots/film.jpg) |
+| Library | Film page |
+| ![Player controls](docs/screenshots/player.jpg) | ![Settings](docs/screenshots/settings.jpg) |
+| Player | Settings |
+
+## Features
+
+- **Home**: Continue watching, plus rows like New, Just released, Top rated and genres for each library. Move, hide or add rows.
+- **Libraries**: films, TV shows, music and photos, in your chosen order. Hide the ones you don't use.
+- **Search**: results as you type, from a list kept on the device.
+- **Player** (Media3 / ExoPlayer):
+  - Direct play where possible, with the server converting the file when needed.
+  - Skip intro and credits buttons, from Plex's markers.
+  - Chapters you can jump between.
+  - Subtitle and audio track choice, subtitle size and timing, and sound delay.
+  - Plays the next episode automatically, and a sleep timer.
+- **Music**: artists, albums and playlists (big playlists shuffle across the whole list), with a now-playing screen.
+- **Photos**: viewer and slideshow.
+- **Plex Home profiles** and **Seerr** requests (optional).
+- **Small touches**:
+  - Hold OK on a title to mark it watched or unwatched.
+  - A screensaver after 5 minutes paused.
+  - A choice of highlight colours.
+  - Season or show posters for Continue watching.
+
+## Install
+
+1. Download the latest `Vybe-*.apk` from [Releases](../../releases).
+2. Put it on the TV:
+   - **Fire TV:** use the *Downloader* app, or `adb install Vybe-*.apk` with ADB debugging turned on in Developer options.
+   - **Android TV:** use any file manager that can install apps, or `adb install`.
+3. Open Vybe and choose how to connect:
+   - **Sign in with Plex** (recommended): enter the code shown at plex.tv/link. Lists your own servers and any shared with you, and uses their secure addresses first.
+   - **Find a server on this network**: for a server that lets the home network in without signing in (Plex's *List of IP addresses and networks that are allowed without auth* setting).
+   - **Type the server address**: for example `192.168.1.20:32400`.
+
+Needs Android 9 or later.
+
+## Build
+
+You need JDK 17 and the Android SDK (platform 35).
+
+```sh
+./gradlew assembleRelease
+```
+
+The APK is written to `app/build/outputs/apk/release/`.
+
+The build is signed with the debug key unless you add your own. To use your own key, create `keystore.properties` next to `settings.gradle.kts`. Git ignores this file.
+
+```properties
+storeFile=/path/to/your.jks
+alias=your-key-alias
+password=your-password
+```
+
+## Optional: doorbell pop-up (Home Assistant)
+
+Vybe can show "Someone's at the door" over whatever is playing, with a camera picture. Home Assistant sends it through the Android TV integration's `androidtv.adb_command`:
+
+```sh
+am broadcast -a io.github.valix.vybe.DOORBELL -p io.github.valix.vybe
+am broadcast -a io.github.valix.vybe.DOORBELL -p io.github.valix.vybe --es pic 'http://<home-assistant>:8123{{ state_attr("camera.doorbell", "entity_picture") }}'
+```
+
+Only the shell (ADB) can send this broadcast, and Vybe only loads pictures from Home Assistant camera addresses (`/api/camera_proxy/…`). It can be switched off in Settings.
+
+## Privacy
+
+Vybe has no ads, analytics or tracking. It only talks to your Plex server, to plex.tv when you sign in, and to Seerr or Home Assistant if you set them up. Everything it remembers stays on the device.
+
+## Not supported (yet)
+
+- Live TV and DVR
+- Matching the TV's frame rate to the video
+- Picture previews while seeking
+
+## Notes
+
+- Vybe is not affiliated with or endorsed by Plex, Inc.
+
+## License
+
+[MIT](LICENSE)

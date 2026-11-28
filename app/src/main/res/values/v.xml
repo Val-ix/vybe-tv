@@ -1,0 +1,9 @@
+<resources>
+    <color name="bg">#0B1113</color>
+    <color name="icbg">#FFFFFF</color>
+    <style name="T" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorAccent">#B8F04A</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

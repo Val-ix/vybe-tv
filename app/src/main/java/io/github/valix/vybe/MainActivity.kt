@@ -1,0 +1,270 @@
+package io.github.valix.vybe
+
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+
+class MainActivity : Activity() {
+    private val stack = ArrayList<CanvasScreen>()
+    private lateinit var frame: FrameLayout
+    val top get() = stack.lastOrNull()
+    lateinit var main: MainScreen
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        frame = FrameLayout(this)
+        setContentView(frame)
+        Music.act = this
+        Img.onReady = { top?.invalidate() }
+        main = MainScreen(this)
+        push(main)
+        if (Plex.base.isEmpty()) push(SetupScreen(this))
+        else if (intent?.data == null && Opt.askWho && Profile.home.isNotEmpty()) push(ProfilesScreen(this))
+        link(intent)
+    }
+
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); link(i) }
+
+    /** daiquiri://play/<id> or daiquiri://open/<id>, so Home Assistant or adb can start a title. */
+    private fun link(i: Intent?) {
+        val u = i?.data ?: return
+        i.data = null
+        val id = u.lastPathSegment ?: return
+        if (u.scheme != "daiquiri" || !id.all { it.isDigit() }) return
+        Plex.load(Plex.full(id)) { p ->
+            val x = p.items.firstOrNull() ?: return@load
+            while (stack.size > 1) pop()
+            if (u.host == "play") playAny(x) else open(x)
+        }
+    }
+
+    fun push(s: CanvasScreen) {
+        top?.let { it.onHide(); frame.removeView(it.root) }
+        stack.add(s)
+        frame.addView(s.root, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        s.onShow()
+    }
+
+    fun pop() {
+        if (stack.size <= 1) { moveTaskToBack(true); return }
+        val s = stack.removeAt(stack.size - 1)
+        s.onHide(); frame.removeView(s.root); s.destroy()
+        val t = stack.last()
+        frame.addView(t.root, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        t.onShow()
+    }
+
+    /** Closes everything above the main screen and shows Home. */
+    fun home() {
+        if (stack.size <= 1) return
+        val s = stack.removeAt(stack.size - 1)
+        s.onHide(); frame.removeView(s.root); s.destroy()
+        while (stack.size > 1) stack.removeAt(stack.size - 1).destroy()
+        main.home()
+        frame.addView(main.root, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        main.onShow()
+    }
+
+    /** Something was just marked as seen: let whatever is showing catch up. */
+    fun freshen() { val t = top; if (t === main) main.freshen() else if (t is DetailScreen || t is GridScreen) t.onShow() }
+
+    fun replace(s: CanvasScreen) {
+        val o = stack.removeAt(stack.size - 1)
+        o.onHide(); frame.removeView(o.root); o.destroy()
+        stack.add(s)
+        frame.addView(s.root, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        s.onShow()
+    }
+
+    /** OK on any card. */
+    fun open(i: Item) {
+        when (i.type) {
+            "artist" -> push(ArtistScreen(this, i))
+            "album" -> push(TracksScreen(this, i))
+            "track" -> top?.let { Music.load(it, if (i.parentId.isEmpty()) Music.leaves(i) else "/library/metadata/${i.parentId}/children?${Plex.MEDIA}", from = i.id) }
+            "photo" -> if (i.isFolder) push(GridScreen(this, i.title, "/library/metadata/${i.id}/children?${Plex.MEDIA}", "/library/metadata/${i.id}/allLeaves?${Plex.MEDIA}", 2))
+                else photos("/library/metadata/${i.id}?${Plex.MEDIA}", i.id)
+            "playlist" -> if (i.subtype == "audio") push(TracksScreen(this, i)) else "/playlists/${i.id}/items?${Plex.LITER}".let { push(GridScreen(this, i.title, it, it)) }
+            "collection" -> push(GridScreen(this, i.title, "/library/collections/${i.id}/children?${Plex.LITER}"))
+            "season" -> { val s = Item(); s.id = i.parentId; s.type = "show"; s.title = i.parentTitle; s.thumb = i.parentThumb; s.art = i.art; push(DetailScreen(this, s, i.id)) }
+            else -> push(DetailScreen(this, i))
+        }
+    }
+
+    fun photos(path: String, from: String = "", show: Boolean = false, shuffle: Boolean = false) { push(PhotoScreen(this, path, from, show, shuffle)) }
+    fun album(t: Item) { val x = Item(); x.id = t.parentId; x.type = "album"; x.title = t.parentTitle; x.parentTitle = t.grandTitle; x.parentId = t.grandId; x.thumb = t.parentThumb.ifEmpty { t.thumb }; x.art = t.art; push(TracksScreen(this, x)) }
+    fun artist(t: Item) { val x = Item(); x.type = "artist"; x.art = t.art; if (t.type == "album") { x.id = t.parentId; x.title = t.parentTitle; x.thumb = t.parentThumb } else { x.id = t.grandId; x.title = t.grandTitle; x.thumb = t.grandThumb }; push(ArtistScreen(this, x)) }
+
+    /** The screen stays on for music and slideshows. */
+    fun awake() {
+        val t = top
+        val on = t is PlayerScreen || Music.playing || t is PhotoScreen && t.running
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        rest()
+    }
+    /** Music playing and nobody pressing anything: go to the screen that dims itself. */
+    private val idle = Runnable { val t = top; if (Music.playing && t !is PlayerScreen && t !is PhotoScreen && t !is NowPlayingScreen) push(NowPlayingScreen(this)) }
+    private fun rest() { App.ui.removeCallbacks(idle); if (Music.playing) App.ui.postDelayed(idle, 180000) }
+
+    fun play(i: Item, resume: Boolean = true, media: Int = 0) { push(PlayerScreen(this, i, resume, media, 0)) }
+    fun trailer(i: Item) { push(PlayerScreen(this, i, false, 0, 0, null, true)) }
+
+    /** Plays through a playlist or a whole show. */
+    fun playList(path: String, shuffle: Boolean = false, carryOn: Boolean = false, from: String = "", s: CanvasScreen) {
+        s.say(if (shuffle) "Shuffling…" else "Starting…")
+        Plex.load(path, { s.say("Can't reach Plex") }) { p ->
+            if (top !== s) return@load
+            var l = p.items.filter { it.playable }
+            if (shuffle) l = l.shuffled()
+            if (l.isEmpty()) { s.say("Nothing to play"); return@load }
+            val at = when { from.isNotEmpty() -> l.indexOfFirst { it.id == from }; carryOn -> l.indexOfFirst { !it.watched }; else -> 0 }.coerceAtLeast(0)
+            push(PlayerScreen(this, l[at], !shuffle && (carryOn || from.isNotEmpty()), 0, 0, Queue(l.map { it.id }, at)))
+        }
+    }
+
+    /** Opens the page of something picked at random. */
+    fun roll(path: String) {
+        val from = top
+        Plex.load("$path&X-Plex-Container-Start=0&X-Plex-Container-Size=1", { top?.say("Can't reach Plex") }) { p ->
+            val i = p.items.firstOrNull()
+            if (top !== from) return@load
+            if (i == null) { top?.say("Nothing unseen here"); return@load }
+            val d = DetailScreen(this, i, "", { roll(path) })
+            if (from is DetailScreen) replace(d) else push(d)
+        }
+    }
+
+    /** ☰ on any card. [gone] is set on Continue watching. */
+    fun quick(s: CanvasScreen, i: Item, gone: (() -> Unit)?, more: List<Pair<String, () -> Unit>> = emptyList(), changed: () -> Unit) {
+        val l = ArrayList<Pair<String, () -> Unit>>()
+        if (i.isMusic) {
+            if (i.type != "track") l.add("Open" to { open(i) })
+            l.add("Play" to { Music.load(s, Music.leaves(i)) })
+            if (i.type != "track") l.add("Shuffle" to { Music.shuffle(s, i) })
+            l.add("Add to the queue" to { Music.load(s, Music.leaves(i), false, true) })
+            if (i.type == "track" && i.parentId.isNotEmpty() && s !is TracksScreen) l.add("Go to album" to { album(i) })
+            if ((i.type == "track" && i.grandId.isNotEmpty() || i.type == "album" && i.parentId.isNotEmpty()) && s !is ArtistScreen) l.add("Go to artist" to { artist(i) })
+            l.addAll(more); s.openMenu(i.line1, l.map { it.first }, 0) { l[it].second() }; return
+        }
+        if (i.isFolder) {
+            val p = "/library/metadata/${i.id}/allLeaves?${Plex.MEDIA}"
+            l.add("Open" to { open(i) }); l.add("Slideshow" to { photos(p, "", true) }); l.add("Slideshow, mixed up" to { photos(p, "", true, true) })
+            l.addAll(more); s.openMenu(i.line1, l.map { it.first }, 0) { l[it].second() }; return
+        }
+        l.add("Open page" to { open(i) })
+        if (!i.playable && !i.isShow) { if (more.isEmpty()) { open(i); return }; l.addAll(more); s.openMenu(i.line1, l.map { it.first }, 0) { l[it].second() }; return }
+        if (gone != null) l.add("Remove from Continue watching" to { Plex.dropContinue(i.id); gone(); s.say("Removed"); App.ui.postDelayed({ changed() }, 800); Unit })
+        val lid = if (i.isEpisode) i.grandId else i.id
+        if (lid.isNotEmpty() && i.type != "clip") l.add((if (lid in MyList) "Take off My list" else "Add to My list") to { s.say(if (MyList.toggle(lid)) "Added to My list" else "Taken off My list"); changed() })
+        l.add((if (i.watched) "Mark not seen" else "Mark as seen") to {
+            val w = !i.watched
+            Plex.setWatched(i.id, w)
+            if (i.isShow) i.viewedLeafCount = if (w) i.leafCount else 0 else { i.viewCount = if (w) 1 else 0; i.viewOffset = 0 }
+            App.ui.postDelayed({ changed() }, 800); Unit
+        })
+        if (i.isShow) l.add("Shuffle episodes" to { playList("/library/metadata/${i.id}/allLeaves?${Plex.LITER}", shuffle = true, s = s) })
+        if (i.isEpisode && i.grandId.isNotEmpty()) l.add("Shuffle the show" to { playList("/library/metadata/${i.grandId}/allLeaves?${Plex.LITER}", shuffle = true, s = s) })
+        l.addAll(more)
+        s.openMenu(i.line1, l.map { it.first }, 0) { l[it].second() }
+    }
+
+    /** Play button on any card: films and episodes start at once, shows continue where you were. */
+    fun playAny(i: Item) {
+        if (i.playable) { play(i); return }
+        if (i.isMusic) { top?.let { Music.load(it, Music.leaves(i)) }; return }
+        if (i.isFolder) { photos("/library/metadata/${i.id}/allLeaves?${Plex.MEDIA}", "", true); return }
+        if (!i.isShow) { open(i); return }
+        Plex.load(Plex.full(i.id), { open(i) }) { p ->
+            val ep = p.items.firstOrNull()?.onDeck
+            if (ep != null) play(ep) else open(i)
+        }
+    }
+
+    override fun dispatchKeyEvent(ev: KeyEvent): Boolean {
+        val k = ev.keyCode
+        if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_MUTE) return super.dispatchKeyEvent(ev)
+        val t = top ?: return super.dispatchKeyEvent(ev)
+        if (ev.action == KeyEvent.ACTION_DOWN) {
+            if (Music.on && t !is PlayerScreen) {
+                rest()
+                val held = ev.repeatCount > 0
+                when (k) {
+                    KeyEvent.KEYCODE_MEDIA_NEXT -> { if (!held) Music.next(); return true }
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { if (!held) Music.prev(); return true }
+                    KeyEvent.KEYCODE_MEDIA_STOP -> { Music.stop(); return true }
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PAUSE -> if (Music.playing || t is NowPlayingScreen) { if (!held) Music.toggle(); return true }
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> if (t is NowPlayingScreen) { if (!held && !Music.playing) Music.toggle(); return true }
+                }
+            }
+            if (k == KeyEvent.KEYCODE_BACK) {
+                if (ev.repeatCount == 0) { if (t.menuOpen) t.handle(ev) else if (Door.up) { Door.dismiss(); t.invalidate() } else if (!t.back()) pop() }
+                return true
+            }
+            // OK held on a title marks it seen; a short press still opens it, on release.
+            if (CanvasScreen.isOk(k) && !t.menuOpen && t !is PlayerScreen && (okDown != null || ev.repeatCount == 0 && t.held() != null)) {
+                if (ev.repeatCount == 0) { okDown = KeyEvent(ev); okHeld = false }
+                else if (!okHeld && okDown != null) { okHeld = true; t.held()?.let { seen(t, it) } }
+                return true
+            }
+            if (t.handle(ev)) return true
+        } else if (ev.action == KeyEvent.ACTION_UP && CanvasScreen.isOk(k) && okDown != null) {
+            val d = okDown!!; okDown = null
+            if (!okHeld) t.handle(d)
+            return true
+        } else if (ev.action == KeyEvent.ACTION_UP && (k == KeyEvent.KEYCODE_BACK || CanvasScreen.isOk(k))) return true
+        return super.dispatchKeyEvent(ev)
+    }
+
+    private var okDown: KeyEvent? = null; private var okHeld = false
+
+    private fun seen(s: CanvasScreen, i: Item) {
+        if (!(i.playable || i.isShow || i.type == "season")) return
+        val w = !i.watched
+        Plex.setWatched(i.id, w)
+        if (i.isShow || i.type == "season") i.viewedLeafCount = if (w) i.leafCount else 0 else { i.viewCount = if (w) 1 else 0; i.viewOffset = 0 }
+        s.say(if (w) "Marked as seen: ${i.line1}" else "Marked not seen: ${i.line1}"); s.invalidate()
+        App.ui.postDelayed({ freshen() }, 800)
+    }
+
+    private var away = 0L
+
+    private val door = object : BroadcastReceiver() { override fun onReceive(c: Context?, i: Intent?) { Door.ring(i?.getStringExtra("pic") ?: "") { top?.invalidate() } } }
+
+    override fun onStop() {
+        super.onStop()
+        unregisterReceiver(door); Door.dismiss()
+        // Leaving the app ends playback and frees its memory, so other apps stay quick too.
+        if (top is PlayerScreen) pop()
+        Music.stop()
+        away = android.os.SystemClock.uptimeMillis()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Only the system and adb (which Home Assistant uses) hold DUMP, so no other app can ring this.
+        val f = IntentFilter(Door.ACTION)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(door, f, "android.permission.DUMP", null, Context.RECEIVER_EXPORTED) else registerReceiver(door, f, "android.permission.DUMP", null)
+        // Back after a break: start from the top of Home, as when the app first opens.
+        if (away > 0 && android.os.SystemClock.uptimeMillis() - away > 10 * 60000L && intent?.data == null) {
+            away = 0
+            if (stack.size > 1 && top !is ProfilesScreen) home()
+            if (top === main) main.toTop()
+        }
+        top?.onShow()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level == TRIM_MEMORY_UI_HIDDEN || level >= TRIM_MEMORY_BACKGROUND || level == TRIM_MEMORY_RUNNING_CRITICAL) Img.clearMemory()
+    }
+
+    override fun onDestroy() { super.onDestroy(); Music.stop(); if (Music.act === this) Music.act = null; App.ui.removeCallbacks(idle); while (stack.isNotEmpty()) { val s = stack.removeAt(stack.size - 1); s.onHide(); s.destroy() } }
+}
