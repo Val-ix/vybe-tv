@@ -34,9 +34,20 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
     private fun flip(name: String, key: String, d: Boolean) = Opt2(name, { if (App.prefs.getBoolean(key, d)) "On" else "Off" }) { App.prefs.edit().putBoolean(key, !App.prefs.getBoolean(key, d)).apply() }
 
     private val opts = listOf(
-        Opt2("Profile", { if (Profile.home.isEmpty()) "Sign in to use" else Profile.name.ifEmpty { "Choose" } }) {
+        Opt2("Switch user", { if (Profile.home.isEmpty()) "Sign in to use" else Profile.name.ifEmpty { "Choose" } }) {
             if (Profile.home.isEmpty()) act.push(SignInScreen(act, true) { act.push(ProfilesScreen(act)) }) else act.push(ProfilesScreen(act))
         },
+        Opt2("When the app opens", { if (Profile.home.isEmpty()) "Sign in to use" else Who.startLabel() }) {
+            if (Profile.home.isEmpty()) { act.push(SignInScreen(act, true)); return@Opt2 }
+            val us = Who.users()
+            val labels = listOf("Carry on as the last person", "Ask who's watching") + us.map { "Sign in as ${it.name}" + if (it.locked && !Pins.has(it.uuid)) "\tasks for PIN" else "" }
+            val cur = when (val v = Who.startAs) { "" -> 0; "ask" -> 1; else -> 2 + us.indexOfFirst { it.uuid == v } }
+            s.openMenu("When the app opens", labels, cur, null, cur) { k ->
+                Who.startAs = when (k) { 0 -> ""; 1 -> "ask"; else -> us[k - 2].uuid }
+                s.say(Who.startLabel())
+            }
+        },
+        Opt2("Saved PINs", { val n = Pins.count(); if (n == 0) "None" else "$n saved  (press to forget)" }) { Pins.forgetAll(); s.say("Saved PINs forgotten") },
         Opt2("Highlight colour", { Kit.ACCENTS.getOrElse(App.prefs.getInt("accent", 0)) { Kit.ACCENTS[0] }.first }) {
             s.openMenu("Highlight colour", Kit.ACCENTS.map { it.first }, App.prefs.getInt("accent", 0), null, App.prefs.getInt("accent", 0), Kit.ACCENTS.map { android.graphics.Color.parseColor(it.second) }) { k -> App.prefs.edit().putInt("accent", k).apply(); Kit.accent(k); act.top?.invalidate() }
         },
@@ -46,7 +57,6 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         Opt2("Continue watching titles", { CW_TEXT[Opt.cwText] }) {
             s.openMenu("Continue watching titles", CW_TEXT, Opt.cwText, null, Opt.cwText) { k -> App.prefs.edit().putInt("cwText", k).apply(); m.restart(); s.say("Continue watching: ${CW_TEXT[k]}") }
         },
-        flip("Ask who's watching when the app opens", "askWho", false),
         flip("Play next episode automatically", "autoNext", true),
         flip("Ask if you're still watching after 3 episodes", "stillThere", true),
         flip("Skip intros automatically", "autoSkip", false),
@@ -83,7 +93,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         "PLAYING" to listOf("Play next episode automatically", "Ask if you're still watching after 3 episodes", "Skip intros automatically", "Skip credits automatically", "Subtitle size", "Sound delay", "Show the doorbell over films"),
         "PICTURES" to listOf("Slideshow: seconds for each picture"),
         "HOME AND LIBRARIES" to listOf("Libraries", "Home rows", "Rebuild search list", "Clear saved pictures"),
-        "PROFILES" to listOf("Profile", "Ask who's watching when the app opens", "Plex sign-in"),
+        "PROFILES" to listOf("Switch user", "When the app opens", "Saved PINs", "Plex sign-in"),
         "SERVER" to listOf("Plex server address", "Seerr address"),
         "" to listOf("About"))
     private val rows: List<Opt2>; private val heads = ArrayList<Pair<String, Float>>(); private val ys: FloatArray; private val tall: Float
@@ -139,15 +149,11 @@ class AboutScreen(a: MainActivity) : CanvasScreen(a) {
         "While playing: Left/Right seek, Down for the control bar (Down again for chapters), ☰ for everything else.")
     /** Only what is new in this version. */
     private val news = listOf(
-        "A new name and logo: Vybe.",
-        "A cleaner look: a new side menu with an icon for each library, and tidier menus that show the current setting on the right.",
-        "A simpler control bar while playing: Previous, Play and Next in the middle, Subtitles, Sound and More on the left. Press Down again for a row of chapters to jump between.",
-        "Refresh and Settings beside the clock: press Up from the top of any page.",
-        "Pick your own highlight colour, and choose episode pictures, season posters or show posters for Continue watching (both in Settings).",
-        "Hold OK on a film or episode to mark it seen or not seen.",
-        "After 5 minutes paused a screensaver takes over, so nothing burns into the TV.",
-        "Coming back after 10 minutes away starts you at the top of Home.",
-        "On a new TV it finds your Plex server by itself, and only asks you to sign in if the server needs it. Signing in lists every server the account can use, shared ones too.")
+        "Switch user from the side menu, like the Plex app.",
+        "People with a Plex Home PIN get a PIN pad you can use with the remote's arrows or number keys.",
+        "Tick Remember PIN on this TV and that person won't be asked again. The PIN is stored encrypted, and Settings, Saved PINs forgets them all.",
+        "The app can sign in as a chosen person every time it opens: Settings, When the app opens. Or press ☰ on a person in Switch user.",
+        "Signing in to Plex now also connects to your server with your account, over Plex's secure address, so the server can require a login for everything.")
     private val texts = news.map { Kit.para(it, Kit.body, 1640, 4) }
     private val sy = Glide()
     private val tall: Float

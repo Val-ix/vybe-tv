@@ -87,6 +87,9 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
         }
         if (n.isNotEmpty()) l.add(Tab("Playlists", true, icon = "List") { GridBody(this, "Playlists", null, Plex.PLAYLISTS) })
         l.add(Tab("Settings", n.isEmpty(), icon = "Gear") { SettingsBody(this) })
+        l.add(Tab(if (Profile.name.isEmpty()) "Switch user" else "Switch user  ·  ${Profile.name}", false, null, {
+            if (Profile.home.isEmpty()) act.push(SignInScreen(act, true) { act.push(ProfilesScreen(act)) }) else act.push(ProfilesScreen(act))
+        }, "User") { HomeBody(this, n) })
         fun same(a: Tab, b: Tab) = a.name == b.name && a.lib?.key == b.lib?.key
         for (t in l) t.body = old.firstOrNull { same(it, t) }?.body
         tabs = l

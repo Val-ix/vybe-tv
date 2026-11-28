@@ -47,12 +47,14 @@ object Profile {
     val acct get() = App.prefs.getString("acct", "")!!.ifEmpty { home }
 
     fun signedIn(t: String) = App.prefs.edit().putString("homeTok", t).apply()
-    fun use(id: String, name: String, acct: String, server: String) {
-        App.prefs.edit().putString("profId", id).putString("profName", name).putString("acct", acct).apply()
+    /** Plex Home uuid of whoever is watching now ("" if nobody was picked). */
+    val uuid get() = App.prefs.getString("profUuid", "")!!
+    fun use(id: String, name: String, acct: String, server: String, uuid: String = "") {
+        App.prefs.edit().putString("profId", id).putString("profName", name).putString("acct", acct).putString("profUuid", uuid).apply()
         Plex.saveToken(server); Plex.clearCache(); Seerr.forget()
     }
     fun signOut() {
-        App.prefs.edit().remove("homeTok").remove("profId").remove("profName").remove("acct").remove("homeUsers").apply()
+        App.prefs.edit().remove("homeTok").remove("profId").remove("profName").remove("acct").remove("homeUsers").remove("profUuid").apply()
         Plex.saveToken(""); Plex.clearCache(); Seerr.forget()
     }
 }
@@ -79,7 +81,7 @@ class SignInScreen(a: MainActivity, private val account: Boolean = false, privat
             try {
                 val t = JSONObject(Tv.call("pins/$pin")).optString("authToken", "").let { if (it == "null") "" else it }
                 if (t.isNotEmpty()) {
-                    if (account) { Profile.signedIn(t); done = true }
+                    if (account) { Profile.signedIn(t); done = true; Find.upgrade { act.main.restart() } }
                     else {
                         status = "Finding your servers…"
                         // Only addresses Plex lists for the account are used, so nothing pretending to be a server is handed its key.
@@ -146,69 +148,53 @@ class SignInScreen(a: MainActivity, private val account: Boolean = false, privat
     }
 }
 
+
+/** Who is watching. With nobody picked, the server treats the house as its owner. */
 class ProfilesScreen(a: MainActivity) : CanvasScreen(a) {
-    private class User(val uuid: String, val id: String, val name: String, val locked: Boolean, val admin: Boolean)
-    private var users: List<User> = emptyList(); private var sel = 0; private var note = ""; private var busy = false
+    private var users: List<Who.User> = Who.users(); private var sel = 0; private var note = ""; private var busy = false
     private val sy = Glide()
 
-    init { read(App.prefs.getString("homeUsers", "")!!) }
-
-    private fun read(j: String) {
-        try {
-            val arr = if (j.trimStart().startsWith("[")) JSONArray(j) else JSONObject(j).getJSONArray("users")
-            users = (0 until arr.length()).map { arr.getJSONObject(it) }.map {
-                User(it.getString("uuid"), it.get("id").toString(), it.optString("title").ifEmpty { it.optString("friendlyName").ifEmpty { it.optString("username") } }, it.optBoolean("protected") || it.optBoolean("hasPassword") && it.optBoolean("restricted"), it.optBoolean("admin"))
-            }
-            sel = users.indexOfFirst { it.name == Profile.name }.coerceAtLeast(0)
-        } catch (_: Exception) {}
-    }
+    init { sel = users.indexOfFirst { it.name == Profile.name }.coerceAtLeast(0) }
 
     override fun onShow() {
         super.onShow()
         App.io.execute {
-            try { val j = Tv.call("home/users", "GET", Profile.home); App.prefs.edit().putString("homeUsers", j).apply(); App.ui.post { if (!busy) read(j); if (users.isEmpty()) note = "This Plex account has no Home users yet. Add them at plex.tv under Plex Home."; invalidate() } }
+            try {
+                val j = Tv.call("home/users", "GET", Profile.home); App.prefs.edit().putString("homeUsers", j).apply()
+                App.ui.post { if (!busy) { users = Who.users(j); sel = sel.coerceIn(0, (users.size - 1).coerceAtLeast(0)) }; if (users.isEmpty()) note = "This Plex account has no Home users yet. Add them at plex.tv under Plex Home."; invalidate() }
+            }
             catch (e: Unauthorized) { App.ui.post { note = "Plex signed this stick out. Sign in again from Settings."; Profile.signedIn(""); invalidate() } }
             catch (_: Exception) { App.ui.post { if (users.isEmpty()) note = "Can't reach plex.tv"; invalidate() } }
         }
     }
 
-    private fun pick(u: User) {
+    private fun pick(u: Who.User) {
         if (busy) return
-        if (!u.locked) { go(u, ""); return }
-        val t = EditText(act).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD }
-        val d = AlertDialog.Builder(act).setTitle("PIN for ${u.name}").setView(t).setPositiveButton("OK") { _, _ -> go(u, t.text.toString().trim()) }.setNegativeButton("Cancel", null).show()
-        t.imeOptions = EditorInfo.IME_ACTION_DONE
-        t.setOnEditorActionListener { _, _, _ -> d.dismiss(); go(u, t.text.toString().trim()); true }
+        Who.pick(act, u, { b -> busy = b; note = if (b) "Switching to ${u.name}…" else ""; invalidate() }) { err -> note = err; invalidate() }
     }
 
-    private fun go(u: User, pin: String) {
-        busy = true; note = "Switching to ${u.name}…"; invalidate()
-        App.io.execute {
-            var err = ""
-            try {
-                val q = if (pin.isEmpty()) "" else "?pin=" + Plex.enc(pin)
-                val acct = JSONObject(Tv.call("home/users/${u.uuid}/switch$q", "POST", Profile.home)).getString("authToken")
-                val st = Tv.serverToken(acct)
-                if (st.isEmpty()) err = "${u.name} has no access to this server" else Profile.use(if (u.admin) "" else u.id, u.name, acct, st)
-            } catch (e: Unauthorized) { err = if (u.locked) "That PIN isn't right" else "Plex wouldn't switch to ${u.name}" } catch (e: Exception) { err = "Can't reach plex.tv" }
-            App.ui.post {
-                busy = false; note = err; invalidate()
-                if (err.isEmpty() && act.top === this) { act.pop(); act.main.restart(); act.main.say("Watching as ${u.name}") }
-            }
-        }
+    /** ☰ on a person: open the app as them, or forget their saved PIN. */
+    private fun options(u: Who.User) {
+        val l = ArrayList<Pair<String, () -> Unit>>()
+        if (Who.startAs == u.uuid) l.add("Stop opening the app as ${u.name}" to { Who.startAs = ""; say("The app will carry on as the last person") })
+        else l.add("Open the app as ${u.name}" to { Who.startAs = u.uuid; say(if (u.locked && !Pins.has(u.uuid)) "Opens as ${u.name}. Tick Remember PIN next time to skip the PIN." else "The app will open as ${u.name}") })
+        if (Pins.has(u.uuid)) l.add("Forget saved PIN" to { Pins.forget(u.uuid); say("PIN forgotten for ${u.name}") })
+        openMenu(u.name, l.map { it.first }, 0) { k -> l[k].second(); invalidate() }
     }
 
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
         c.drawText("Who's watching?", Kit.M, 150f, Kit.title)
-        c.drawText(note, Kit.M, 220f, Kit.bodyDim)
+        c.drawText(note.ifEmpty { if (users.isEmpty()) "" else "OK to switch     ☰ for options" }, Kit.M, 220f, Kit.bodyDim)
         val b = sy.step(dt)
         c.save(); c.clipRect(0f, 250f, 1920f, 1080f)
         users.forEachIndexed { i, u ->
             val y = 270f + i * 104f - sy.v; val on = i == sel
             Kit.round(c, Kit.M, y, 900f, 88f, 16f, if (on) Kit.LIME else Kit.SURF)
-            c.drawText(Kit.cut(u.name, Kit.btn, 560f), Kit.M + 34, y + 55, if (on) Kit.btnOn else Kit.btn)
-            val v = (if (u.name == Profile.name) "Now" else "") + (if (u.locked) "   PIN" else "")
-            c.drawText(v, Kit.M + 866 - Kit.btn.measureText(v), y + 55, if (on) Kit.btnOn else Kit.bodyDim)
+            Icons.draw(c, "User", Kit.M + 44, y + 44, if (on) Kit.INK else Kit.DIM, .8f)
+            c.drawText(Kit.cut(u.name, Kit.btn, 460f), Kit.M + 84, y + 55, if (on) Kit.btnOn else Kit.btn)
+            val tags = listOfNotNull(if (u.name == Profile.name) "Now" else null, if (Who.startAs == u.uuid) "Opens as" else null,
+                if (u.locked) (if (Pins.has(u.uuid)) "PIN saved" else "PIN") else null).joinToString("  ·  ")
+            c.drawText(tags, Kit.M + 866 - Kit.btn.measureText(tags), y + 55, if (on) Kit.btnOn else Kit.bodyDim)
         }
         c.restore()
         return b
@@ -218,6 +204,7 @@ class ProfilesScreen(a: MainActivity) : CanvasScreen(a) {
         when (code) {
             KeyEvent.KEYCODE_DPAD_UP -> if (sel > 0) sel--
             KeyEvent.KEYCODE_DPAD_DOWN -> if (sel < users.size - 1) sel++
+            KeyEvent.KEYCODE_MENU -> { if (ev.repeatCount == 0 && !busy) users.getOrNull(sel)?.let { options(it) } }
             else -> { if (!isOk(code)) return false; if (ev.repeatCount == 0) users.getOrNull(sel)?.let { pick(it) } }
         }
         sy.to = (sel * 104f - 520f).coerceAtLeast(0f)

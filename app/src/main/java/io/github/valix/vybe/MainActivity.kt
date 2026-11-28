@@ -26,8 +26,9 @@ class MainActivity : Activity() {
         Img.onReady = { top?.invalidate() }
         main = MainScreen(this)
         push(main)
+        if (Plex.base.isNotEmpty()) Find.upgrade { main.restart() }
         if (Plex.base.isEmpty()) push(SetupScreen(this))
-        else if (intent?.data == null && Opt.askWho && Profile.home.isNotEmpty()) push(ProfilesScreen(this))
+        else if (intent?.data == null) Who.atOpen(this)
         link(intent)
     }
 
@@ -255,8 +256,9 @@ class MainActivity : Activity() {
         // Back after a break: start from the top of Home, as when the app first opens.
         if (away > 0 && android.os.SystemClock.uptimeMillis() - away > 10 * 60000L && intent?.data == null) {
             away = 0
-            if (stack.size > 1 && top !is ProfilesScreen) home()
+            if (stack.size > 1 && top !is ProfilesScreen && top !is PinScreen) home()
             if (top === main) main.toTop()
+            Who.atOpen(this)
         }
         top?.onShow()
     }

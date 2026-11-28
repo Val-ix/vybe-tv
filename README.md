@@ -28,7 +28,7 @@ On a Fire TV Stick 4K Max, compared with the official Plex app:
 |---|---|
 | ![Home](docs/screenshots/home.jpg) | ![Side menu](docs/screenshots/menu.jpg) |
 | Home | Side menu |
-| ![Movies library](docs/screenshots/movies.jpg) | ![Film page](docs/screenshots/film.jpg) |
+| ![Library](docs/screenshots/movies.jpg) | ![Film page](docs/screenshots/film.jpg) |
 | Library | Film page |
 | ![Player controls](docs/screenshots/player.jpg) | ![Settings](docs/screenshots/settings.jpg) |
 | Player | Settings |
@@ -46,7 +46,8 @@ On a Fire TV Stick 4K Max, compared with the official Plex app:
   - Plays the next episode automatically, and a sleep timer.
 - **Music**: artists, albums and playlists (big playlists shuffle across the whole list), with a now-playing screen.
 - **Photos**: viewer and slideshow.
-- **Plex Home profiles** and **Seerr** requests (optional).
+- **Plex Home users**: switch from the side menu, with a PIN pad for the remote. PINs can be remembered on the TV (encrypted), and the app can open as a chosen person automatically.
+- **Seerr** requests (optional).
 - **Small touches**:
   - Hold OK on a title to mark it watched or unwatched.
   - A screensaver after 5 minutes paused.
@@ -97,7 +98,7 @@ Only the shell (ADB) can send this broadcast, and Vybe only loads pictures from 
 
 ## Privacy
 
-Vybe has no ads, analytics or tracking. It only talks to your Plex server, to plex.tv when you sign in, and to Seerr or Home Assistant if you set them up. Everything it remembers stays on the device.
+Vybe has no ads, analytics or tracking. It only talks to your Plex server, to plex.tv when you sign in, and to Seerr or Home Assistant if you set them up. Everything it remembers stays on the device. Full details: [privacy policy](PRIVACY.md).
 
 ## Not supported (yet)
 

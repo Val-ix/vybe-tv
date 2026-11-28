@@ -70,6 +70,19 @@ object Find {
         return l.firstOrNull { key in it.hosts }
     }
 
+    /**
+     * Signed in to Plex (for profiles) but still reaching the server without a key: switch to the
+     * account's own listed address for that server (secure first) and its key. Runs in the background.
+     */
+    fun upgrade(done: () -> Unit) {
+        val acct = App.prefs.getString("homeTok", "")!!
+        if (acct.isEmpty() || Plex.token.isNotEmpty() || Plex.base.isEmpty()) return
+        App.io.execute {
+            val r = try { matching(servers(acct), Plex.base) } catch (_: Exception) { null }
+            if (r != null && connect(r, acct)) App.ui.post(done)
+        }
+    }
+
     /** Uses the first address of [r] that answers (Plex's own list, secure addresses first); false if none do. */
     fun connect(r: Res, acct: String): Boolean {
         for (u in r.uris) if (open(u, r.token) == 200) {
