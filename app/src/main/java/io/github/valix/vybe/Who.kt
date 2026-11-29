@@ -1,6 +1,11 @@
 package io.github.valix.vybe
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Shader
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -12,6 +17,9 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 /** Remembered Plex Home PINs, encrypted with a key that never leaves this device's keystore. */
 object Pins {
@@ -42,14 +50,14 @@ object Pins {
 
 /** Plex Home users: switching between them, PINs, and who the app opens as. */
 object Who {
-    class User(val uuid: String, val id: String, val name: String, val locked: Boolean, val admin: Boolean)
+    class User(val uuid: String, val id: String, val name: String, val locked: Boolean, val admin: Boolean, val thumb: String = "")
 
     /** The people on the signed-in Plex Home, as last fetched. */
     fun users(j: String = App.prefs.getString("homeUsers", "")!!): List<User> = try {
         val arr = if (j.trimStart().startsWith("[")) JSONArray(j) else JSONObject(j).getJSONArray("users")
         (0 until arr.length()).map { arr.getJSONObject(it) }.map {
             User(it.getString("uuid"), it.get("id").toString(), it.optString("title").ifEmpty { it.optString("friendlyName").ifEmpty { it.optString("username") } },
-                it.optBoolean("protected") || it.optBoolean("hasPassword") && it.optBoolean("restricted"), it.optBoolean("admin"))
+                it.optBoolean("protected") || it.optBoolean("hasPassword") && it.optBoolean("restricted"), it.optBoolean("admin"), it.optString("thumb"))
         }
     } catch (_: Exception) { emptyList() }
 
@@ -98,11 +106,26 @@ object Who {
         }
     }
 
+    /**
+     * An account with Home users (or a PIN) must pick who's watching, with their PIN,
+     * before anything shows. Used straight after signing in, and when the app opens with nobody picked yet.
+     */
+    fun askIfNeeded(act: MainActivity) {
+        val acct = Profile.home; if (acct.isEmpty() || Profile.uuid.isNotEmpty()) return
+        App.io.execute {
+            val j = try { Tv.call("home/users", "GET", acct) } catch (_: Exception) { return@execute }
+            App.prefs.edit().putString("homeUsers", j).apply()
+            val us = users(j)
+            if (us.size > 1 || us.any { it.locked }) App.ui.post { if (Profile.uuid.isEmpty() && act.top !is ProfilesScreen && act.top !is PinScreen) act.push(ProfilesScreen(act, true)) }
+        }
+    }
+
     /** When the app opens (or comes back after a long break). */
     fun atOpen(act: MainActivity) {
         if (Profile.home.isEmpty() || act.top is ProfilesScreen || act.top is PinScreen) return
         val s = startAs
-        if (s == "ask") { act.push(ProfilesScreen(act)); return }
+        if (s == "ask") { act.push(ProfilesScreen(act, true)); return }
+        if (Profile.uuid.isEmpty() && s.isEmpty()) { askIfNeeded(act); return }
         if (s.isEmpty() || s == Profile.uuid) return
         val u = users().firstOrNull { it.uuid == s } ?: return
         pick(act, u, {}) { err -> act.main.say(err) }
@@ -140,11 +163,13 @@ class PinScreen(a: MainActivity, private val u: Who.User, private var note: Stri
         }
         keys.forEachIndexed { i, k ->
             val x = x0 + (i % 3) * (KW + GAP); val y = y0 + (i / 3) * (KH + GAP); val on = i == sel && !busy
+            CanvasScreen.hit(c, x, y, KW, KH) { sel = i }
             Kit.round(c, x, y, KW, KH, 18f, if (on) Kit.LIME else Kit.SURF)
             val p = if (on) Kit.btnOn else Kit.btn
             c.drawText(k, x + KW / 2 - p.measureText(k) / 2, y + KH / 2 + 10, p)
         }
         val ry = y0 + 4 * (KH + GAP) + 8; val rw = 3 * KW + 2 * GAP; val on = sel == 12 && !busy
+        CanvasScreen.hit(c, x0, ry, rw, 76f) { sel = 12 }
         Kit.round(c, x0, ry, rw, 76f, 18f, if (on) Kit.LIME else Kit.SURF)
         val box = if (on) Kit.INK else Kit.TEXT
         Kit.fill.color = box; c.drawRoundRect(x0 + 28, ry + 22, x0 + 60, ry + 54, 6f, 6f, Kit.fill)
@@ -175,5 +200,52 @@ class PinScreen(a: MainActivity, private val u: Who.User, private var note: Stri
             }
         }
         invalidate(); return true
+    }
+}
+
+/** Plex profile pictures, round, kept on the device after the first download. */
+object Avatar {
+    private val got = HashMap<String, Bitmap?>()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val letter = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD }
+
+    /** The picture of whoever is watching now. */
+    fun current(): Who.User? = Who.users().firstOrNull { it.uuid == Profile.uuid }
+
+    private fun get(url: String, ready: () -> Unit): Bitmap? {
+        if (url.isEmpty() || !url.startsWith("https://")) return null
+        if (got.containsKey(url)) return got[url]
+        got[url] = null
+        App.io.execute {
+            val f = File(App.ctx.filesDir, "avatar_" + Integer.toHexString(url.hashCode()))
+            val b = try {
+                val bytes = if (f.exists()) f.readBytes() else (URL(url).openConnection() as HttpURLConnection).run {
+                    connectTimeout = 5000; readTimeout = 8000; inputStream.use { it.readBytes() }
+                }.also { f.writeBytes(it) }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { round(it) }
+            } catch (_: Exception) { null }
+            App.ui.post { got[url] = b; if (b != null) ready() }
+        }
+        return null
+    }
+
+    private fun round(src: Bitmap): Bitmap {
+        val n = 256; val side = minOf(src.width, src.height)
+        val sq = Bitmap.createScaledBitmap(Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side), n, n, true)
+        val out = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = BitmapShader(sq, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+        Canvas(out).drawCircle(n / 2f, n / 2f, n / 2f, p)
+        return out
+    }
+
+    /** A round picture of [u] (or whoever is watching) centred at cx,cy; their initial on a disc until it loads. */
+    fun draw(c: Canvas, cx: Float, cy: Float, r: Float, ink: Int, u: Who.User? = current(), ready: () -> Unit) {
+        val b = get(u?.thumb ?: "", ready)
+        if (b != null) { c.drawBitmap(b, null, android.graphics.RectF(cx - r, cy - r, cx + r, cy + r), paint); return }
+        Kit.fill.color = Kit.SURF2; c.drawCircle(cx, cy, r, Kit.fill)
+        val name = u?.name ?: Profile.name
+        if (name.isEmpty()) { Icons.draw(c, "User", cx, cy, ink, r / 28f); return }
+        letter.color = Kit.TEXT; letter.textSize = r * 1.1f
+        c.drawText(name.take(1).uppercase(), cx, cy + r * 0.38f, letter)
     }
 }

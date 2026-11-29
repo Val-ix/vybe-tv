@@ -157,7 +157,7 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
         heroItem = i
         if (i == null) { heroText = null; return }
         heroTitle = Kit.cut(i.line1, Kit.title, 1080f); heroMeta = Kit.meta(i)
-        heroText = Kit.para(i.summary, Kit.body, 960, 3)
+        heroText = Kit.para(i.summary, Kit.body, 960, if (Kit.hasScores(i)) 2 else 3)
         back.aim(i.artKey)
         App.ui.removeCallbacks(wake)
         if (moved && live.getOrNull(sel)?.cw == true) App.ui.postDelayed(wake, 900)
@@ -170,7 +170,10 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
         if (heroItem != null) {
             c.drawText(heroTitle, Kit.M, 212f, Kit.title)
             c.drawText(heroMeta, Kit.M, 266f, Kit.meta)
-            heroText?.let { c.save(); c.translate(Kit.M, 294f); it.draw(c); c.restore() }
+            val hi = heroItem
+            val sc = hi != null && Kit.hasScores(hi)
+            if (sc) Kit.scoreRow(c, hi!!, Kit.M, 284f)
+            heroText?.let { c.save(); c.translate(Kit.M, if (sc) 334f else 294f); it.draw(c); c.restore() }
         }
         busy = sy.step(dt) || busy
         c.save(); c.clipRect(0f, 440f, 1920f, 1080f)
@@ -178,6 +181,7 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
         for (i in live.indices) {
             val st = live[i].strip; val h = st.height
             if (y + h > 440 && y < 1080) {
+                st.onPick = { k -> sel = i; st.select(k) }
                 busy = st.draw(c, y, focused && i == sel, dt, now, true) || busy
                 if (moving && i == sel) { val w = Kit.head.measureText(st.title); c.drawText("↕  Up and Down move this row, OK when done", Kit.M + w + 30, y + 34, Kit.meta) }
             } else if (y >= 1080 && y < 1500) for (k in 0 until minOf(6, st.items.size)) Img.prefetch(if (st.wide) st.items[k].wideKey else st.items[k].posterKey)
@@ -187,6 +191,7 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
             var x = Kit.M
             for (k in actions.indices) {
                 val on = focused && sel == live.size && k == bi
+                CanvasScreen.hit(c, x, y + 10, aw[k], 72f) { sel = live.size; bi = k }
                 Kit.round(c, x, y + 10, aw[k], 72f, 36f, if (on) Kit.LIME else Kit.SURF)
                 c.drawText(actions[k], x + 34, y + 57, if (on) Kit.btnOn else Kit.btn)
                 x += aw[k] + 24
@@ -232,7 +237,7 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
             }
             else -> {
                 val i = r.strip.current ?: return false
-                if (CanvasScreen.isOk(code)) { if (ev.repeatCount == 0) { if (r.cw) act.play(i) else if (r.photos && i.isPhoto) act.photos(r.list, i.id) else act.open(i) } }
+                if (CanvasScreen.isOk(code)) { if (ev.repeatCount == 0) { if (r.cw) { if (i.isEpisode) act.openEpisode(i) else act.playAsk(i) } else if (r.photos && i.isPhoto) act.photos(r.list, i.id) else act.open(i) } }
                 else if (CanvasScreen.isPlay(code)) { if (ev.repeatCount == 0) act.playAny(i) }
                 else return false
             }

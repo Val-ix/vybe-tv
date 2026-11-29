@@ -21,7 +21,7 @@ object Kit {
 
     private val med = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private fun tp(size: Float, color: Int, face: Typeface = Typeface.DEFAULT) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; this.color = color; typeface = face }
-    // Sized to match the Plex app on the same TV.
+    // Sized for reading from the sofa on a 1080p/4K TV.
     val title = tp(54f, TEXT, med); val titleDim = tp(54f, DIM, med); val head = tp(31f, TEXT, med); val headOn = tp(31f, INK, med); val body = tp(24f, TEXT); val bodyDim = tp(24f, DIM)
     val label = tp(23f, TEXT); val small = tp(20f, DIM); val tab = tp(26f, DIM, med); val tabOn = tp(26f, TEXT, med); val btn = tp(25f, TEXT, med); val btnOn = tp(25f, INK, med)
     val badge = tp(20f, INK, med); val big = tp(110f, LIME, med); val meta = tp(24f, LIME, med)
@@ -32,7 +32,7 @@ object Kit {
     val rf = RectF()
 
     /** The highlight colour, chosen in Settings. All of them are light, so dark text stays readable on them. */
-    val ACCENTS = listOf("Lime" to "#B8F04A", "Sky blue" to "#7CCBFF", "Orange" to "#FFB65C", "Pink" to "#FF9CCB", "Lilac" to "#C9B2FF", "Mint" to "#6FE3C1", "Yellow" to "#FFE066", "White" to "#E9EEF0")
+    val ACCENTS = listOf("Lime" to "#B8F04A", "Sky blue" to "#7CCBFF", "Orange" to "#FFB65C", "Pink" to "#FF9CCB", "Lilac" to "#C9B2FF", "Mint" to "#6FE3C1", "Yellow" to "#FFE066", "White" to "#E9EEF0", "Gold" to "#E5A00D")
     fun accent(i: Int) {
         LIME = Color.parseColor(ACCENTS[i.coerceIn(0, ACCENTS.size - 1)].second)
         ring.color = LIME; meta.color = LIME; big.color = LIME
@@ -56,13 +56,16 @@ object Kit {
         val key = if (wide) i.wideKey else i.posterKey
         val p = if (load) Img.get(key) else Img.peek(key)
         val fw = w.toFloat(); val fh = h.toFloat()
-        if (p == null || now - p.at < 140) { fill.color = SURF; c.drawRoundRect(0f, 0f, fw, fh, 10f, 10f, fill) }
+        // People are round, as in the cast row while playing.
+        val r = if (i.type == "person") fw / 2 else 10f
+        if (p == null || now - p.at < 140) { fill.color = SURF; c.drawRoundRect(0f, 0f, fw, fh, r, r, fill) }
         if (p != null) {
             val a = ((now - p.at) * 255 / 140).coerceIn(0, 255).toInt()
             if (a < 255) busy = true
             pic.alpha = a; pic.shader = p.shader
-            c.drawRoundRect(0f, 0f, fw, fh, 10f, 10f, pic)
-        } else if (i.title.isNotEmpty()) c.drawText(cut(i.title, small, fw - 24), 12f, fh / 2, small)
+            c.drawRoundRect(0f, 0f, fw, fh, r, r, pic)
+        } else if (i.type == "person" && i.title.isNotEmpty()) { val n = i.title.take(1); c.drawText(n, fw / 2 - head.measureText(n) / 2, fh / 2 + 12, head) }
+        else if (i.title.isNotEmpty()) c.drawText(cut(i.title, small, fw - 24), 12f, fh / 2, small)
         if (i.isFolder) {
             round(c, 10f, fh - 46, 46f, 36f, 8f, 0xC0000000.toInt())
             fill.color = LIME; c.drawRoundRect(19f, fh - 38, 33f, fh - 28, 3f, 3f, fill); c.drawRoundRect(19f, fh - 34, 47f, fh - 17, 3f, 3f, fill)
@@ -78,7 +81,8 @@ object Kit {
             val t = i.unwatchedLeaves.toString(); val tw = badge.measureText(t)
             fill.color = LIME; c.drawRoundRect(fw - tw - 28, 8f, fw - 8, 40f, 8f, 8f, fill); c.drawText(t, fw - tw - 18, 32f, badge)
         }
-        if (f > 0f) { ring.alpha = (f * 255).toInt(); c.drawRoundRect(-5f, -5f, fw + 5, fh + 5, 14f, 14f, ring) }
+        if (i.isNew) { val t = "NEW"; val tw = badge.measureText(t); fill.color = LIME; c.drawRoundRect(8f, 8f, tw + 28, 40f, 8f, 8f, fill); c.drawText(t, 18f, 32f, badge) }
+        if (f > 0f) { ring.alpha = (f * 255).toInt(); c.drawRoundRect(-5f, -5f, fw + 5, fh + 5, r + 4, r + 4, ring) }
         c.restore()
         // labels
         if (i.cutW != w) { i.cut1 = cut(i.line1, label, fw); i.cut2 = cut(i.line2, small, fw); i.cutW = w }
@@ -96,6 +100,59 @@ object Kit {
         return w
     }
 
+    /** Time of day, 24-hour or 12-hour as set. */
+    fun hm(cal: java.util.Calendar): String {
+        val h = cal.get(java.util.Calendar.HOUR_OF_DAY); val m = cal.get(java.util.Calendar.MINUTE)
+        return if (Opt.clock12) String.format("%d:%02d%s", if (h % 12 == 0) 12 else h % 12, m, if (h < 12) "am" else "pm") else String.format("%02d:%02d", h, m)
+    }
+    fun hmIn(ms: Long): String { val c = java.util.Calendar.getInstance(); c.timeInMillis += ms; return hm(c) }
+    fun hasScores(i: Item) = i.critic > 0f && i.criticImg.contains("://") || i.audience > 0f && i.audienceImg.contains("://")
+    private val badgeTxt = tp(21f, INK, Typeface.create("sans-serif-black", Typeface.BOLD))
+    private val scoreTxt = tp(24f, TEXT, med)
+    /** IMDb, Rotten Tomatoes (critics and audience) and TMDB as small badges with their scores, left to right from x. Returns the width used. */
+    fun scoreRow(c: Canvas, i: Item, x0: Float, top: Float): Float {
+        var x = x0; val h = 34f; val cy = top + h / 2
+        fun value(t: String) { c.drawText(t, x, top + 26, scoreTxt); x += scoreTxt.measureText(t) + 30 }
+        fun one(v: Float, img: String, audience: Boolean) {
+            if (v <= 0f || !img.contains("://")) return
+            when {
+                img.startsWith("imdb") -> {
+                    val w = badgeTxt.measureText("IMDb") + 16
+                    fill.color = Color.parseColor("#F5C518"); c.drawRoundRect(x, top + 2, x + w, top + h - 2, 6f, 6f, fill)
+                    badgeTxt.color = Color.BLACK; c.drawText("IMDb", x + 8, top + 25, badgeTxt); x += w + 10
+                    value(String.format("%.1f", v))
+                }
+                img.startsWith("rottentomatoes") -> {
+                    val good = img.endsWith("ripe") || img.endsWith("upright")
+                    if (!audience) {
+                        // a tomato, or a green splat when rotten
+                        fill.color = if (good) Color.parseColor("#FA320A") else Color.parseColor("#0AC855")
+                        if (good) { c.drawCircle(x + 16, cy + 2, 15f, fill); fill.color = Color.parseColor("#00912D"); c.drawOval(x + 9, cy - 16, x + 23, cy - 8, fill) }
+                        else { c.drawCircle(x + 16, cy, 12f, fill); c.drawCircle(x + 5, cy - 9, 5f, fill); c.drawCircle(x + 28, cy + 8, 5f, fill); c.drawCircle(x + 27, cy - 10, 4f, fill) }
+                    } else {
+                        // a popcorn bucket, tipped over when most didn't like it
+                        c.save(); if (!good) c.rotate(-35f, x + 16, cy)
+                        fill.color = Color.parseColor(if (good) "#FFE07A" else "#C9D86A"); c.drawCircle(x + 9, cy - 8, 6f, fill); c.drawCircle(x + 16, cy - 11, 6f, fill); c.drawCircle(x + 23, cy - 8, 6f, fill)
+                        val bucket = android.graphics.Path().apply { moveTo(x + 3, cy - 6); lineTo(x + 29, cy - 6); lineTo(x + 25, cy + 16); lineTo(x + 7, cy + 16); close() }
+                        fill.color = if (good) Color.parseColor("#FA320A") else Color.parseColor("#0AC855"); c.drawPath(bucket, fill)
+                        fill.color = Color.WHITE; c.drawRect(x + 12, cy - 6, x + 15, cy + 16, fill); c.drawRect(x + 18, cy - 6, x + 21, cy + 16, fill)
+                        c.restore()
+                    }
+                    x += 42; value("${(v * 10).toInt()}%")
+                }
+                img.startsWith("themoviedb") -> {
+                    val w = badgeTxt.measureText("TMDB") + 16
+                    fill.shader = android.graphics.LinearGradient(x, 0f, x + w, 0f, Color.parseColor("#90CEA1"), Color.parseColor("#01B4E4"), android.graphics.Shader.TileMode.CLAMP)
+                    c.drawRoundRect(x, top + 2, x + w, top + h - 2, 6f, 6f, fill); fill.shader = null
+                    badgeTxt.color = Color.parseColor("#0D253F"); c.drawText("TMDB", x + 8, top + 25, badgeTxt); x += w + 10
+                    value("${(v * 10).toInt()}%")
+                }
+            }
+        }
+        one(i.critic, i.criticImg, false)
+        if (i.audienceImg != i.criticImg || i.audience != i.critic) one(i.audience, i.audienceImg, true)
+        return x - x0
+    }
     fun dur(ms: Long): String { val m = (ms / 60000).toInt(); return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" }
     fun clock(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); val h = s / 3600; return if (h > 0) String.format("%d:%02d:%02d", h, s / 60 % 60, s % 60) else String.format("%d:%02d", s / 60, s % 60) }
 
@@ -107,7 +164,8 @@ object Kit {
         if (i.isShow && i.childCount > 0) p.add(if (i.childCount == 1) "1 season" else "${i.childCount} seasons")
         if (i.duration > 0 && !i.isShow) p.add(if (i.viewOffset > 0) "${dur(i.duration - i.viewOffset)} left" else dur(i.duration))
         if (i.contentRating.isNotEmpty()) p.add(i.contentRating.removePrefix("gb/"))
-        if (i.rating > 0f) p.add("★ " + String.format("%.1f", i.rating))
+        // Scores from a known source get their own row of badges under this line (scoreRow).
+        if (!hasScores(i) && i.rating > 0f) p.add("★ " + String.format("%.1f", i.rating))
         return p.joinToString("   ")
     }
 }
@@ -134,6 +192,8 @@ class Strip(val title: String, val wide: Boolean, private val x0: Float = Kit.M)
     private val step get() = cw + 24f
     /** Lines of text under each card: 2, 1 or 0. */
     var lines = 2
+    /** Set by the page that owns this row: called with a card's number when it's clicked (focus the row and that card). */
+    var onPick: ((Int) -> Unit)? = null
     val height get() = 60f + ch + when (lines) { 0 -> 36f; 1 -> 70f; else -> 100f }
     val current get() = items.getOrNull(sel)
 
@@ -160,6 +220,7 @@ class Strip(val title: String, val wide: Boolean, private val x0: Float = Kit.M)
         val top = y + 60
         val a = ((sx.v - x0) / step).toInt().coerceAtLeast(0)
         val b = ((sx.v + 1920 - x0) / step).toInt().coerceAtMost(items.size - 1)
+        onPick?.let { p -> for (i in a..b) CanvasScreen.hit(c, x0 + i * step - sx.v, top, cw.toFloat(), ch.toFloat()) { p(i) } }
         for (i in a..b) if (!(focused && i == sel)) {
             if (Kit.card(c, items[i], x0 + i * step - sx.v, top, wide, if (focused && i == prev) 1 - f else 0f, load, now)) busy = true
         }

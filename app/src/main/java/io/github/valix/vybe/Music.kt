@@ -300,7 +300,7 @@ class NowPlayingScreen(a: MainActivity) : CanvasScreen(a) {
         val x = 90f + (n * 617) % 1000; val y = 110f + (n * 283) % 440
         pic(c, small, x, y, 360f)
         c.drawText(Kit.cut(t1, Kit.head, 420f), x + 390, y + 150, Kit.head); c.drawText(Kit.cut(t2, Kit.bodyDim, 420f), x + 390, y + 200, Kit.bodyDim)
-        val cal = Calendar.getInstance(); c.drawText(String.format("%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE)), x + 390, y + 290, Kit.tab)
+        val cal = Calendar.getInstance(); c.drawText(Kit.hm(cal), x + 390, y + 290, Kit.tab)
     }
 
     override fun key(code: Int, ev: KeyEvent): Boolean {

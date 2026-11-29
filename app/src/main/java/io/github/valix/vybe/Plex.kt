@@ -14,6 +14,8 @@ import java.util.UUID
 class Stream {
     var id = ""; var type = 0; var codec = ""; var display = ""; var title = ""; var key = ""; var lang = ""
     var selected = false; var forced = false
+    /** Video only: frames a second, e.g. 23.976 (0 if the server didn't say). */
+    var frameRate = 0f
     /** 0-based position among embedded streams of the same type. */
     var ordinal = 0
     val external get() = key.isNotEmpty()
@@ -36,6 +38,10 @@ class Item {
     var leafCount = 0; var viewedLeafCount = 0; var childCount = 0; var index = -1; var parentIndex = -1
     var parentId = ""; var grandId = ""; var grandTitle = ""; var parentTitle = ""; var grandThumb = ""; var parentThumb = ""; var grandArt = ""
     var agent = ""; var hidden = 0; var size = 0; var aired = ""; var sectionId = ""; var subtype = ""
+    /** Critic and audience scores with where they come from (Plex's ratingImage, e.g. imdb://image.rating). */
+    var critic = 0f; var criticImg = ""; var audience = 0f; var audienceImg = ""; var addedAt = 0L
+    /** Actor pages: the year under every title, shows too. */
+    var yearLine = false
     /** The artist on the track itself, when not the album's. */
     var by = ""
     var onDeck: Item? = null
@@ -50,7 +56,7 @@ class Item {
     val isPhoto get() = type == "photo" && !isFolder
     val isPhotoClip get() = type == "clip" && subtype == "photo"
     val isMusic get() = type == "artist" || type == "album" || type == "track" || type == "playlist" && subtype == "audio"
-    val square get() = isMusic || type == "photo" || isPhotoClip
+    val square get() = isMusic || type == "photo" || isPhotoClip || type == "person"
     val artist get() = by.ifEmpty { if (type == "album") parentTitle else grandTitle }
     private val partKey get() = media.firstOrNull()?.parts?.firstOrNull()?.key ?: ""
     /** Plex has lost many picture thumbnails, so say where else to look: the picture itself, or the first one in the folder. */
@@ -77,9 +83,12 @@ class Item {
         if (k.isEmpty()) "" else Img.artKey(k)
     }
     val line1: String by lazy(LazyThreadSafetyMode.NONE) { if (inShow) title else if (isEpisode && grandTitle.isNotEmpty()) grandTitle else title }
+    /** Unwatched episode added in the last week. */
+    val isNew get() = isEpisode && viewCount == 0 && viewOffset == 0L && addedAt > 0 && System.currentTimeMillis() / 1000 - addedAt < 7 * 86400
     val line2: String by lazy(LazyThreadSafetyMode.NONE) {
+        if (yearLine && year > 0) return@lazy "$year"
         when (type) {
-            "episode" -> if (inShow) "Episode $index" + (if (duration > 0) " · " + Kit.dur(duration) else "") else "S$parentIndex · E$index  $title"
+            "episode" -> if (inShow) "Episode $index" + (if (duration > 0) " · " + Kit.dur(duration) else "") + (if (aired.length == 10) " · " + aired.substring(8) + "/" + aired.substring(5, 7) + "/" + aired.substring(2, 4) else "") else "S$parentIndex · E$index  $title"
             "person" -> contentRating
             "album" -> if (inShow) (if (year > 0) "$year" else "") else parentTitle
             "track" -> artist
@@ -135,6 +144,8 @@ object Plex {
     }
 
     fun enc(s: String): String = Uri.encode(s)
+    /** An actor's titles: newest first, by release date, then year. */
+    fun newestFirst(l: List<Item>) = l.sortedByDescending { it.aired.ifEmpty { if (it.year > 0) "${it.year}" else "" } }
 
     private fun open(path: String, method: String): HttpURLConnection {
         val c = URL(if (path.startsWith("http")) path else base + path).openConnection() as HttpURLConnection
@@ -147,7 +158,9 @@ object Plex {
     fun bytes(path: String, method: String = "GET", extra: Map<String, String>? = null): ByteArray {
         val c = open(path, method)
         extra?.forEach { (k, v) -> c.setRequestProperty(k, v) }
+        val t0 = android.os.SystemClock.uptimeMillis()
         val code = c.responseCode
+        if (Opt.debugLog) Logs.note("$method ${path.substringBefore('?').take(80)} → $code in ${android.os.SystemClock.uptimeMillis() - t0} ms")
         if (code >= 400) {
             c.errorStream?.use { it.readBytes() }
             if (code == 401) throw Unauthorized()
@@ -261,8 +274,9 @@ object Plex {
                 "ratingKey" -> i.id = r.str(); "key" -> i.key = r.str(); "type" -> i.type = r.str(); "title" -> i.title = r.str()
                 "summary" -> i.summary = r.str(); "thumb" -> i.thumb = r.str(); "art" -> i.art = r.str(); "year" -> i.year = r.int()
                 "duration" -> i.duration = r.long(); "viewOffset" -> i.viewOffset = r.long(); "viewCount" -> i.viewCount = r.int()
-                "audienceRating" -> i.rating = r.str().toFloatOrNull() ?: 0f
-                "rating" -> { val v = r.str().toFloatOrNull() ?: 0f; if (i.rating == 0f) i.rating = v }
+                "audienceRating" -> { i.audience = r.str().toFloatOrNull() ?: 0f; i.rating = i.audience }
+                "rating" -> { val v = r.str().toFloatOrNull() ?: 0f; i.critic = v; if (i.rating == 0f) i.rating = v }
+                "ratingImage" -> i.criticImg = r.str(); "audienceRatingImage" -> i.audienceImg = r.str(); "addedAt" -> i.addedAt = r.long()
                 "contentRating" -> i.contentRating = r.str(); "leafCount" -> i.leafCount = r.int(); "viewedLeafCount" -> i.viewedLeafCount = r.int()
                 "childCount" -> i.childCount = r.int(); "index" -> i.index = r.int(); "parentIndex" -> i.parentIndex = r.int()
                 "parentRatingKey" -> i.parentId = r.str(); "grandparentRatingKey" -> i.grandId = r.str()
@@ -326,7 +340,7 @@ object Plex {
                 "id" -> s.id = r.str(); "streamType" -> s.type = r.int(); "codec" -> s.codec = r.str(); "key" -> s.key = r.str()
                 "extendedDisplayTitle" -> s.display = r.str(); "displayTitle" -> { val d = r.str(); if (s.display.isEmpty()) s.display = d }
                 "title" -> s.title = r.str(); "languageTag" -> s.lang = r.str()
-                "selected" -> s.selected = r.bool(); "forced" -> s.forced = r.bool()
+                "selected" -> s.selected = r.bool(); "forced" -> s.forced = r.bool(); "frameRate" -> s.frameRate = r.str().toFloatOrNull() ?: 0f
                 else -> r.skipValue()
             }
         }

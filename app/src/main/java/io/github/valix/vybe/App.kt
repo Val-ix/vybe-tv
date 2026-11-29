@@ -14,6 +14,7 @@ class App : Application() {
         super.onCreate()
         ctx = this
         prefs = getSharedPreferences("s", MODE_PRIVATE)
+        Logs.install()
         Kit.accent(prefs.getInt("accent", 0))
         Plex.init()
         Img.init(filesDir)

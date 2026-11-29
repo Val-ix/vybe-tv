@@ -29,7 +29,7 @@ object Index {
     private fun refresh(sections: List<Item>) {
             if (entries.isEmpty() || System.currentTimeMillis() - App.prefs.getLong("indexAt", 0) > 12 * 3600_000L) {
                 Thread.sleep(if (entries.isEmpty()) 3000 else 15000)
-                try { build(sections) } catch (e: Exception) { started = false; android.util.Log.w("Daiquiri", "search list: $e") }
+                try { build(sections) } catch (e: Exception) { started = false; Logs.note("search list: $e") }
             }
     }
 
@@ -48,7 +48,7 @@ object Index {
             }
         }
         entries = out
-        android.util.Log.i("Daiquiri", "search list built: ${out.size}")
+        Logs.note("search list built: ${out.size}")
         val tmp = File(file.path + ".t")
         DataOutputStream(tmp.outputStream().buffered()).use { o ->
             o.writeInt(out.size)

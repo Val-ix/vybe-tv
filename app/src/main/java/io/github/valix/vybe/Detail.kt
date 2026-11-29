@@ -5,7 +5,7 @@ import android.text.StaticLayout
 import android.view.KeyEvent
 
 /** Film, episode or show page. Draws at once from what the card already knew, then fills in. */
-class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason: String = "", private val reroll: (() -> Unit)? = null) : CanvasScreen(a) {
+class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason: String = "", private val reroll: (() -> Unit)? = null, private var wantEp: String = "") : CanvasScreen(a) {
     private val art = Backdrop(this)
     private var full: Item? = null
     private var buttons: List<Pair<String, () -> Unit>> = emptyList()
@@ -73,7 +73,11 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
         shownSeason = s.id
         val old = eps.current?.id; val fresh = eps.items.isEmpty()
         eps.update(l, same)
-        if (!same || (same && !pickedEp)) {
+        val want = if (wantEp.isEmpty()) -1 else l.indexOfFirst { e -> e.id == wantEp }
+        if (want >= 0) {
+            // Opened from Continue watching: that episode, highlighted and ready to play.
+            wantEp = ""; eps.select(want); pickedEp = true; zone = 2; eps.refocus(); aimPage()
+        } else if (!same || (same && !pickedEp)) {
             val u = l.indexOfFirst { e -> !e.watched }
             if (u > 0) eps.select(u)
         }
@@ -87,6 +91,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
         if (i.isShow) {
             val d = full?.onDeck
             if (d != null) b.add((if (d.viewOffset > 0) "Resume" else "Play") + " S${d.parentIndex} · E${d.index}" to { act.play(d) })
+            if (d != null && d.viewOffset > 0) b.add("From the start" to { act.play(d, false) })
             else if (full != null) b.add("Play from the start" to { eps.items.firstOrNull()?.let { e -> act.play(e, false) }; Unit })
         } else {
             if (i.viewOffset > 0) { b.add("Resume  ${Kit.clock(i.viewOffset)}" to { act.play(full ?: i, true, media) }); b.add("From the start" to { act.play(full ?: i, false, media) }) }
@@ -135,8 +140,66 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
 
     private fun verName(m: Media) = (if (m.resolution == "4k") "4K" else m.resolution + if (m.resolution.all { c -> c.isDigit() }) "p" else "") + " " + m.videoCodec.uppercase()
     private val strips get() = listOf(if (it.isShow) eps else cast, like).filter { x -> x.items.isNotEmpty() }
-    private fun aimPage() { val l = strips; py.to = if (zone > 2 && l.size > 1) (if (it.isShow) 572f else 548f) + l[0].height - 330f else 0f }
-    private fun aimButtons() { var w = 0f; for (k in 0..btn.coerceAtMost(buttons.size - 1)) w += Kit.btn.measureText(buttons[k].first) + 74; bx.to = (w - 1760f).coerceAtLeast(0f) }
+    private fun aimPage() { val l = strips; py.to = if (zone > 2 && l.size > 1) 548f + l[0].height - 330f else 0f }
+    private fun aimButtons() { var w = 0f; for (k in 0..btn.coerceAtMost(buttons.size - 1)) w += btnW(k) + 18; bx.to = (w - 1760f).coerceAtLeast(0f) }
+    private fun btnW(k: Int): Float { val t = buttons[k].first; return if (!Opt.iconButtons) Kit.btn.measureText(t) + 56 else if (k == 0) Kit.btn.measureText(t) + 96 else 64f }
+
+    /** Icon buttons: the first is a pill with its words, the rest round icons named when highlighted. */
+    private fun iconButton(c: Canvas, k: Int, t: String, x: Float, on: Boolean): Float {
+        val ic = iconFor(t)
+        if (k == 0) {
+            val w = btnW(0)
+            Kit.round(c, x, 440f, w, 64f, 32f, if (on) Kit.LIME else Kit.SURF2)
+            Icons.draw(c, ic, x + 36, 472f, if (on) Kit.INK else Kit.TEXT, .62f)
+            c.drawText(t, x + 62, 482f, if (on) Kit.btnOn else Kit.btn)
+            return w
+        }
+        Kit.fill.color = if (on) Kit.LIME else Kit.SURF2; c.drawCircle(x + 32, 472f, 32f, Kit.fill)
+        Icons.draw(c, ic, x + 32, 472f, if (on) Kit.INK else Kit.TEXT, .72f)
+        if (on) c.drawText(t, x + 32 - Kit.small.measureText(t) / 2, 534f, Kit.small)
+        return 64f
+    }
+    private fun iconFor(t: String) = when {
+        t.startsWith("Play from") || t == "From the start" -> "Restart"
+        t.startsWith("Play") || t.startsWith("Resume") -> "Play"
+        t == "Trailer" -> "Film"
+        t.startsWith("Mark") -> "Check"
+        t == "Shuffle" -> "Shuffle"
+        t == "Add to My list" -> "Bookmark"
+        t == "Take off My list" -> "BookmarkOn"
+        t == "Subtitles" -> "Subs"
+        t == "Audio" -> "Audio"
+        t == "Find subtitles" -> "Search"
+        t.startsWith("Version") -> "List"
+        t == "Go to show" -> "Tv"
+        t == "Another one" -> "Refresh"
+        else -> "Menu"
+    }
+
+    /** Seasons as a slim tab bar along the top. */
+    private val tabInk = android.text.TextPaint(Kit.tabOn).apply { color = Kit.INK }
+    private fun tabW(s: Item) = Kit.tab.measureText(seasonName(s)) + 40
+    private fun drawSeasons(c: Canvas, dt: Float): Boolean {
+        val busy = seaX.step(dt)
+        var total = 8f; for (s in seasons) total += tabW(s) + 4
+        val bw = total.coerceAtMost(1920 - 2 * Kit.M)
+        Kit.round(c, Kit.M, 18f, bw, 54f, 27f, 0x99000000.toInt())
+        c.save(); c.clipRect(Kit.M + 4, 18f, Kit.M + bw - 4, 72f)
+        var sx = Kit.M + 4 - seaX.v
+        seasons.forEachIndexed { k, s ->
+            val w = tabW(s)
+            if (sx < 1920 && sx + w > 0) {
+                val f = zone == 1 && k == season
+                CanvasScreen.hit(c, sx, 23f, w, 44f, false) { zone = 1; if (season != k) { season = k; seasonMoved() } }
+                if (f) Kit.round(c, sx, 23f, w, 44f, 22f, Kit.LIME)
+                else if (k == season) { Kit.ring.color = 0xCCFFFFFF.toInt(); Kit.ring.strokeWidth = 2.5f; c.drawRoundRect(sx + 1, 24f, sx + w - 1, 66f, 21f, 21f, Kit.ring); Kit.ring.strokeWidth = 5f; Kit.ring.color = Kit.LIME }
+                c.drawText(seasonName(s), sx + 20, 54f, if (f) tabInk else if (k == season) Kit.tabOn else Kit.tab)
+            }
+            sx += w + 4
+        }
+        c.restore()
+        return busy
+    }
 
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
         var busy = art.draw(c, dt) or py.step(dt) or bx.step(dt)
@@ -145,29 +208,33 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
         val epFocus = i.isShow && zone == 2
         val e = if (epFocus) eps.current else null
         c.drawText(Kit.cut(i.grandTitle.ifEmpty { i.title }, Kit.title, 1300f), Kit.M, 150f, Kit.title)
-        val m = if (e != null) "S${e.parentIndex} · E${e.index}   ${e.title}" + (if (e.duration > 0) "   " + Kit.dur(e.duration) else "") + (if (e.aired.length == 10) "   " + e.aired.substring(8) + "/" + e.aired.substring(5, 7) + "/" + e.aired.substring(0, 4) else "")
-        else Kit.meta(i) + tech()
+        val m = if (e != null) "S${e.parentIndex} · E${e.index}   ${e.title}" + (if (e.duration > 0) "   " + Kit.dur(e.duration) else "") + (if (e.aired.length == 10) "   " + e.aired.substring(8) + "/" + e.aired.substring(5, 7) + "/" + e.aired.substring(0, 4) else "") + ends(e)
+        else Kit.meta(i) + ends(i) + tech()
         c.drawText(Kit.cut(m, Kit.meta, 1400f), Kit.M, 206f, Kit.meta)
-        var y = 236f
-        if (e == null && (i.genres.isNotEmpty() || i.directors.isNotEmpty())) {
+        var y = 236f; var gy = 246f
+        // Scores sit on their own row under the date line, with the sites' badges.
+        val scored = e == null && Kit.hasScores(i)
+        if (scored) { Kit.scoreRow(c, i, Kit.M, 224f); y = 276f; gy = 290f }
+        val genred = e == null && (i.genres.isNotEmpty() || i.directors.isNotEmpty())
+        if (genred) {
             val g = i.genres.take(4).joinToString(", ") + if (i.directors.isNotEmpty()) (if (i.genres.isNotEmpty()) "   ·   " else "") + "Directed by " + i.directors.take(2).joinToString(", ") else ""
-            c.drawText(Kit.cut(g, Kit.small, 1200f), Kit.M, 246f, Kit.small); y = 270f
+            c.drawText(Kit.cut(g, Kit.small, 1200f), Kit.M, gy, Kit.small); y = gy + 24
         }
         val src: Any = e ?: i
-        if (textFor !== src) { textFor = src; text = Kit.para((e ?: i).summary, Kit.body, 1080, 4) }
+        if (textFor !== src) { textFor = src; text = Kit.para((e ?: i).summary, Kit.body, 1080, if (scored && genred) 3 else 4) }
         text?.let { t -> c.save(); c.translate(Kit.M, y); t.draw(c); c.restore() }
         var x = Kit.M - bx.v
-        buttons.forEachIndexed { k, b -> x += Kit.pill(c, b.first, x, 440f, zone == 0 && k == btn) + 18 }
-        if (i.isShow) {
-            busy = seaX.step(dt) or busy
-            var sx = Kit.M - seaX.v
-            seasons.forEachIndexed { k, s -> if (sx < 1920) sx += Kit.pill(c, s.title, sx, 546f, zone == 1 && k == season, k == season, 56f) + 14 else return@forEachIndexed }
-        }
-        var sy = if (i.isShow) 572f else 548f
-        strips.forEachIndexed { k, st -> if (sy - py.v < 1080) busy = st.draw(c, sy, zone == 2 + k, dt, now, true) || busy; sy += st.height }
+        if (Opt.iconButtons) buttons.forEachIndexed { k, b -> val w = iconButton(c, k, b.first, x, zone == 0 && k == btn); CanvasScreen.hit(c, x, 430f, w, 84f) { zone = 0; btn = k }; x += w + 18 }
+        else buttons.forEachIndexed { k, b -> val w = Kit.pill(c, b.first, x, 440f, zone == 0 && k == btn); CanvasScreen.hit(c, x, 440f, w, 64f) { zone = 0; btn = k }; x += w + 18 }
+        if (i.isShow && seasons.size > 1) busy = drawSeasons(c, dt) || busy
+        var sy = 548f
+        strips.forEachIndexed { k, st -> st.onPick = { j -> zone = 2 + k; aimPage(); st.select(j) }; if (sy - py.v < 1080) busy = st.draw(c, sy, zone == 2 + k, dt, now, true) || busy; sy += st.height }
         c.restore()
         return busy
     }
+
+    /** When it would finish if started now (from where you left off). */
+    private fun ends(x: Item) = if (x.isShow || x.duration <= 0) "" else "   Ends " + Kit.hmIn(x.duration - x.viewOffset)
 
     private fun tech(): String {
         val m = full?.media?.getOrNull(media) ?: return ""
@@ -175,25 +242,27 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
         return "   " + verName(m) + (if (m.audioCodec.isNotEmpty()) "   ${m.audioCodec.uppercase()} $au" else "")
     }
 
-    private fun aimSeason() { var w = 0f; for (k in 0 until season) w += Kit.btn.measureText(seasons[k].title) + 70; seaX.to = (w - 900).coerceAtLeast(0f) }
+    /** "Season 2  6/10", or a tick once all are watched. */
+    private fun seasonName(s: Item) = s.title + if (s.leafCount <= 0) "" else if (s.viewedLeafCount >= s.leafCount) "  ✓" else if (s.viewedLeafCount > 0) "  ${s.viewedLeafCount}/${s.leafCount}" else ""
+    private fun aimSeason() { var w = 0f; for (k in 0 until season) w += tabW(seasons[k]) + 4; seaX.to = (w - 900).coerceAtLeast(0f) }
 
     override fun key(code: Int, ev: KeyEvent): Boolean {
         val ok = isOk(code)
         if (ok && ev.repeatCount > 0) return true
-        if (isPlay(code) && ev.repeatCount == 0) { if (zone == 2 && it.isShow) eps.current?.let { e -> act.play(e) } else if (zone > 1 && strips.getOrNull(zone - 2) === like) like.current?.let { e -> act.playAny(e) } else buttons.firstOrNull()?.second?.invoke(); return true }
+        if (isPlay(code) && ev.repeatCount == 0) { if (zone == 2 && it.isShow) eps.current?.let { e -> act.playAsk(e) } else if (zone > 1 && strips.getOrNull(zone - 2) === like) like.current?.let { e -> act.playAny(e) } else buttons.firstOrNull()?.second?.invoke(); return true }
         when (zone) {
             0 -> when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> if (btn > 0) btn--
                 KeyEvent.KEYCODE_DPAD_RIGHT -> if (btn < buttons.size - 1) btn++
-                KeyEvent.KEYCODE_DPAD_DOWN -> if (it.isShow && seasons.size > 1) zone = 1 else if (strips.isNotEmpty()) { zone = 2; strips[0].refocus() }
-                KeyEvent.KEYCODE_DPAD_UP -> {}
+                KeyEvent.KEYCODE_DPAD_DOWN -> if (strips.isNotEmpty()) { zone = 2; strips[0].refocus() }
+                KeyEvent.KEYCODE_DPAD_UP -> if (it.isShow && seasons.size > 1) zone = 1
                 else -> if (ok) buttons.getOrNull(btn)?.second?.invoke() else return false
             }
             1 -> when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> if (season > 0) { season--; seasonMoved() }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> if (season < seasons.size - 1) { season++; seasonMoved() }
-                KeyEvent.KEYCODE_DPAD_UP -> zone = 0
-                KeyEvent.KEYCODE_DPAD_DOWN -> if (strips.isNotEmpty()) { zone = 2; strips[0].refocus() }
+                KeyEvent.KEYCODE_DPAD_UP -> {}
+                KeyEvent.KEYCODE_DPAD_DOWN -> zone = 0
                 else -> if (ok) { if (eps.items.isNotEmpty()) { zone = 2; eps.refocus() } } else return false
             }
             else -> {
@@ -202,12 +271,12 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
                 when (code) {
                     KeyEvent.KEYCODE_DPAD_LEFT -> { if (st === eps) pickedEp = true; st.move(-1) }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> { if (st === eps) pickedEp = true; st.move(1) }
-                    KeyEvent.KEYCODE_DPAD_UP -> if (zone > 2) { zone--; strips[zone - 2].refocus() } else zone = if (it.isShow && seasons.size > 1) 1 else 0
+                    KeyEvent.KEYCODE_DPAD_UP -> if (zone > 2) { zone--; strips[zone - 2].refocus() } else zone = 0
                     KeyEvent.KEYCODE_DPAD_DOWN -> if (zone - 1 < strips.size) { zone++; strips[zone - 2].refocus() }
                     KeyEvent.KEYCODE_MENU -> if (ev.repeatCount == 0 && st !== cast) st.current?.let { e -> act.quick(this, e, null) { load() } }
                     else -> if (ok) st.current?.let { r ->
-                        if (st === eps) act.play(r) else if (st === like) act.open(r)
-                        else act.push(GridScreen(act, r.title, "/library/people/${r.id}/media?${Plex.LITER}"))
+                        if (st === eps) act.playAsk(r) else if (st === like) act.open(r)
+                        else act.push(GridScreen(act, r.title, "/library/people/${r.id}/media?${Plex.LITER}", photo = r.thumb))
                     } else return false
                 }
             }

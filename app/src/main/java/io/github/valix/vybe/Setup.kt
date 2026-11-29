@@ -15,7 +15,7 @@ object Find {
     class Lan(val name: String, val base: String)
     class Res(val name: String, val token: String, val owned: Boolean, val uris: List<String>, val hosts: Set<String>)
 
-    /** Plex servers answer this broadcast within a second or two, the same way the Plex app finds them. */
+    /** Plex servers answer this broadcast within a second or two. */
     fun lan(): List<Lan> {
         val out = LinkedHashMap<String, Lan>()
         try {
@@ -156,16 +156,18 @@ class SetupScreen(a: MainActivity) : CanvasScreen(a) {
         Logo.full(c, Kit.M, 96f, 78f)
         c.drawText("Welcome to Vybe", Kit.M, 260f, Kit.title)
         c.drawText("Plays films, shows, music and pictures from Plex.", Kit.M, 316f, Kit.bodyDim)
+        if (!running) CanvasScreen.hit(c, Kit.M, 380f, 1500f, 150f) { sel = 0 }
         card(c, main, 380f, 150f, sel == 0 && !running, true)
         var y = 566f
         if (!more) {
             val on = sel == 1 && !running; val t = "Other ways to connect"
+            if (!running) CanvasScreen.hit(c, Kit.M, y, Kit.btn.measureText(t) + 64, 56f) { sel = 1 }
             if (on) Kit.round(c, Kit.M, y, Kit.btn.measureText(t) + 64, 56f, 28f, Kit.LIME)
             c.drawText(t, Kit.M + 32, y + 37, if (on) Kit.btnOn else Kit.tab)
             y += 90
         } else {
             c.drawText("OTHER WAYS TO CONNECT", Kit.M + 4, y + 20, Kit.small); y += 40
-            others.forEachIndexed { i, w -> card(c, w, y, 128f, sel == i + 1 && !running, false); y += 148 }
+            others.forEachIndexed { i, w -> if (!running) CanvasScreen.hit(c, Kit.M, y, 1500f, 128f) { sel = i + 1 }; card(c, w, y, 128f, sel == i + 1 && !running, false); y += 148 }
         }
         if (status.isNotEmpty()) c.drawText(status, Kit.M, y + 30, Kit.body)
         if (running) { for (i in 0..2) { val s = kotlin.math.sin((now % 900) / 900f * 6.283f - i * .9f); Kit.fill.color = Kit.LIME; c.drawCircle(Kit.M + 14 + i * 40, y + 90, 9f + 5f * s, Kit.fill) }; return true }

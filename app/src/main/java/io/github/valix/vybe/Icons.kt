@@ -18,6 +18,9 @@ object Icons {
     private val house = Path().apply { moveTo(-14f, -2f); lineTo(0f, -14f); lineTo(14f, -2f); moveTo(-10f, -5f); lineTo(-10f, 13f); lineTo(10f, 13f); lineTo(10f, -5f) }
     private val hill = Path().apply { moveTo(-12f, 9f); lineTo(-4f, -1f); lineTo(2f, 5f); lineTo(6f, 1f); lineTo(12f, 9f); close() }
     private val arrow = Path().apply { moveTo(3f, -21f); lineTo(14f, -13f); lineTo(2f, -6f); close() }
+    private val small = tri(-4f, 6f, 6f)
+    private val shuf = Path().apply { moveTo(-16f, -9f); lineTo(-7f, -9f); cubicTo(0f, -9f, 0f, 9f, 7f, 9f); lineTo(15f, 9f); moveTo(-16f, 9f); lineTo(-7f, 9f); cubicTo(0f, 9f, 0f, -9f, 7f, -9f); lineTo(15f, -9f) }
+    private val mark = Path().apply { moveTo(-10f, -15f); lineTo(10f, -15f); lineTo(10f, 15f); lineTo(0f, 7f); lineTo(-10f, 15f); close() }
 
     fun draw(c: Canvas, id: String, x: Float, y: Float, color: Int, scale: Float = 1f) {
         fill.color = color; line.color = color
@@ -42,6 +45,11 @@ object Icons {
             "Photo" -> { c.drawRoundRect(-15f, -12f, 15f, 12f, 4f, 4f, line); c.drawPath(hill, fill); c.drawCircle(7f, -5f, 2.6f, fill) }
             "List" -> for (d in -1..1) { c.drawCircle(-12f, d * 8f, 2f, fill); c.drawLine(-5f, d * 8f, 14f, d * 8f, line) }
             "Menu" -> for (d in -1..1) c.drawCircle(d * 14f, 0f, 4.2f, fill)
+            "Restart" -> { c.save(); c.scale(-1f, 1f); c.drawArc(-15f, -15f, 15f, 15f, -60f, 290f, false, line); c.drawPath(arrow, fill); c.restore(); c.drawPath(small, fill) }
+            "Check" -> { c.drawCircle(0f, 0f, 15f, line); c.drawLine(-7f, 0f, -2f, 6f, line); c.drawLine(-2f, 6f, 8f, -6f, line) }
+            "Shuffle" -> { c.drawPath(shuf, line); c.drawLine(10f, -14f, 15f, -9f, line); c.drawLine(15f, -9f, 10f, -4f, line); c.drawLine(10f, 4f, 15f, 9f, line); c.drawLine(15f, 9f, 10f, 14f, line) }
+            "Bookmark" -> c.drawPath(mark, line)
+            "BookmarkOn" -> { c.drawPath(mark, line); c.drawPath(mark, fill) }
         }
         c.restore()
     }

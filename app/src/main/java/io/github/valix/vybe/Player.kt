@@ -79,13 +79,16 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         holder.addView(aspect, FrameLayout.LayoutParams(mp, mp, Gravity.CENTER))
         holder.addView(subs, FrameLayout.LayoutParams(mp, mp))
         holder.addView(this, FrameLayout.LayoutParams(mp, mp))
-        subs.setStyle(CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null))
+        styleSubs()
         sizeSubs()
         subs.setBottomPaddingFraction(.07f)
         names()
         Shift.subs = 0; Shift.audio = Opt.soundDelay * 1000L
     }
 
+    /** White with a black outline, or on a soft dark box (Settings, Subtitles on a dark box). */
+    private fun styleSubs() = subs.setStyle(if (Opt.subBox) CaptionStyleCompat(Color.WHITE, 0xB4000000.toInt(), Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_NONE, Color.BLACK, null)
+        else CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null))
     private fun sizeSubs() = subs.setFixedTextSize(TypedValue.COMPLEX_UNIT_PX, floatArrayOf(42f, 52f, 64f)[Opt.subSize])
 
     /** Picture shape and quality last for as long as you stay with the same show or film. */
@@ -170,6 +173,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         mediaIndex = mediaIndex.coerceIn(0, full.media.size - 1)
         part = full.media[mediaIndex].parts.firstOrNull()
         if (part == null) { message = "This title has no playable file"; invalidate(); return }
+        recall()
         resumeAt = if (resume) full.viewOffset else 0L
         extSub = part!!.streams.firstOrNull { it.type == 3 && it.selected && it.external }
         val m = full.media[mediaIndex]
@@ -192,6 +196,10 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         val p = player ?: return
         tracksDone = false
         p.setMediaItem(if (transcoding) hls() else direct(), at)
+        if (Opt.matchRate && !trailer) {
+            val id = Rate.pick(act, part?.streams?.firstOrNull { it.type == 1 }?.frameRate ?: 0f)
+            if (id != 0) { buffering = true; invalidate(); Rate.switch(act, id) { if (!dead && player === p) { p.prepare(); p.playWhenReady = true } }; return }
+        }
         p.prepare(); p.playWhenReady = true
     }
 
@@ -216,7 +224,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     /** The stick can't play this file as it is: ask the server to convert it. */
     private fun fallback(at: Long): Boolean {
         if (transcoding || part == null || trailer) return false
-        android.util.Log.i("Daiquiri", "convert at $at quality=$quality from " + Throwable().stackTrace.drop(1).take(3).joinToString { "${it.methodName}:${it.lineNumber}" })
+        Logs.note("convert at $at quality=$quality from " + Throwable().stackTrace.drop(1).take(3).joinToString { "${it.methodName}:${it.lineNumber}" })
         transcoding = true
         say(if (quality > 0) QUALITY[quality].name else "Converting on the server")
         App.io.execute {
@@ -229,7 +237,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     // ---- player events ----
 
     override fun onPlayerError(error: PlaybackException) {
-        android.util.Log.w("Daiquiri", "player error ${error.errorCodeName} ${error.cause} transcoding=$transcoding")
+        Logs.note("player error ${error.errorCodeName} ${error.cause} transcoding=$transcoding")
         val at = pos()
         val io = error.errorCode in 2000..2999
         if (io && error.errorCode != PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
@@ -245,7 +253,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     override fun onVideoSizeChanged(v: VideoSize) { if (v.height > 0) aspect.setAspectRatio(v.width * v.pixelWidthHeightRatio / v.height) }
     override fun onCues(g: CueGroup) { subs.setCues(g.cues) }
     override fun onRenderedFirstFrame() {
-        if (!firstFrame) { firstFrame = true; android.util.Log.i("Daiquiri", "first frame after ${SystemClock.uptimeMillis() - born} ms, transcoding=$transcoding") }
+        if (!firstFrame) { firstFrame = true; Logs.note("first frame after ${SystemClock.uptimeMillis() - born} ms, transcoding=$transcoding") }
         invalidate()
     }
 
@@ -259,10 +267,20 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         tellSession(); invalidate()
     }
 
+    /** Plex drops a paused session after a few minutes without news, so keep telling it while paused
+     *  Keeps the server's dashboard and Home Assistant's lamp in step. */
+    private val pausedBeat = object : Runnable {
+        override fun run() {
+            if (dead || stopped || player?.playWhenReady != false) return
+            report("paused"); App.ui.postDelayed(this, 20000)
+        }
+    }
+
     override fun onIsPlayingChanged(p: Boolean) {
         tellSession()
         lastKey = SystemClock.uptimeMillis()
         if (p) { App.ui.removeCallbacks(tick); tick.run() } else if (!dead && asking == null) report(if (player?.playWhenReady == true) "buffering" else "paused")
+        App.ui.removeCallbacks(pausedBeat); if (!p) App.ui.postDelayed(pausedBeat, 20000)
         if (!p) peek()
     }
 
@@ -310,7 +328,33 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         p.trackSelectionParameters = b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
     }
 
+    /** Sound and subtitle languages picked during a show, remembered per person and show and used for its other episodes. */
+    private val langKey get() = "lang" + Profile.suffix + "_" + item.grandId.ifEmpty { "x" }
+    private fun remember(audio: Stream?, sub: Stream?, subSet: Boolean) {
+        if (!item.isEpisode || item.grandId.isEmpty()) return
+        val old = App.prefs.getString(langKey, "")!!.split("|")
+        val a = audio?.lang ?: old.getOrNull(0) ?: ""
+        val st = if (subSet) (sub?.let { it.lang + (if (it.forced) "!" else "") } ?: "off") else old.getOrNull(1) ?: ""
+        App.prefs.edit().putString(langKey, "$a|$st").apply()
+    }
+    private fun recall() {
+        if (!item.isEpisode || item.grandId.isEmpty()) return
+        val v = App.prefs.getString(langKey, "")!!.split("|"); val pt = part ?: return
+        val a = v.getOrNull(0) ?: ""; val st = v.getOrNull(1) ?: ""
+        if (a.isNotEmpty()) pt.streams.firstOrNull { it.type == 2 && it.lang == a }?.let { m -> pt.streams.filter { it.type == 2 }.forEach { it.selected = it === m } }
+        val subs = pt.streams.filter { it.type == 3 }
+        when {
+            st == "off" -> subs.forEach { it.selected = false }
+            st.isNotEmpty() -> {
+                val lang = st.removeSuffix("!"); val forced = st.endsWith("!")
+                val m = subs.firstOrNull { it.lang == lang && it.forced == forced } ?: subs.firstOrNull { it.lang == lang }
+                if (m != null) subs.forEach { it.selected = it === m }
+            }
+        }
+    }
+
     private fun chooseAudio(s: Stream) {
+        remember(s, null, false)
         val pt = part ?: return
         pt.streams.filter { it.type == 2 }.forEach { it.selected = it === s }
         Plex.fire("/library/parts/${pt.id}?audioStreamID=${s.id}&allParts=1", "PUT")
@@ -319,6 +363,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     }
 
     private fun chooseSub(s: Stream?) {
+        remember(null, s, true)
         val pt = part ?: return
         pt.streams.filter { it.type == 3 }.forEach { it.selected = it === s }
         Plex.fire("/library/parts/${pt.id}?subtitleStreamID=${s?.id ?: "0"}&allParts=1", "PUT")
@@ -350,7 +395,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
                 if (m == null) countUntil = 0
             }
             if (!nextAsked && (dur() - t < 180000 || m != null && last(m))) askNext()
-            if (countUntil == 0L && !noCount && m != null && last(m) && Opt.autoCredits && !Sleep.afterThis && (if (next != null) Opt.autoNext else nextKnown)) { countUntil = now + 8000; invalidate() }
+            if (countUntil == 0L && !noCount && m != null && last(m) && Opt.autoCredits && !Sleep.afterThis && (if (next != null) Opt.autoNext else nextKnown)) { countUntil = now + Opt.nextWait * 1000L; invalidate() }
             if (countUntil > 0) { invalidate(); if (now >= countUntil) { countUntil = 0; noCount = true; if (next != null) goNext(true) else finish(); return } }
             if (Sleep.until > 0) {
                 if (now >= Sleep.until) { Sleep.off(); act.pop(); act.top?.say("Sleep timer: stopped"); return }
@@ -377,9 +422,11 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         }
     }
 
+    /** The closing credits: count down to the next episode (Settings sets how long); OK again plays it at once. */
     private fun skipCredits() {
         if (Sleep.afterThis) { Sleep.off(); finish("Sleep timer: stopped"); return }
-        if (next != null) { seen(); goNext(); return }
+        if (countUntil > 0) { countUntil = 0; noCount = true; if (next != null) goNext() else finish(); return }
+        if (next != null) { seen(); countDown(); return }
         if (nextKnown) { finish(); return }
         say("One moment…")
         App.io.execute {
@@ -387,10 +434,16 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             val n = if (trailer || !item.isEpisode && queue == null) null else try { findNext() } catch (_: Exception) { ok = false; null }
             App.ui.post {
                 if (!dead && act.top === this) {
-                    if (!ok) say("Can't reach Plex") else if (n != null) { next = n; nextKnown = true; seen(); goNext() } else finish()
+                    if (!ok) say("Can't reach Plex") else if (n != null) { next = n; nextKnown = true; seen(); countDown() } else finish()
                 }
             }
         }
+    }
+
+    private fun countDown() {
+        countUntil = SystemClock.uptimeMillis() + Opt.nextWait * 1000L; noCount = true
+        if (player?.isPlaying == true) { App.ui.removeCallbacks(tick); tick.run() } else player?.play()
+        invalidate()
     }
 
     /** Skipping the closing credits counts as watched. Plex usually notes that by itself; if it has not, tell it. */
@@ -461,6 +514,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         player?.removeListener(this); player?.release(); player = null
         session?.release(); session = null
         act.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        Rate.reset(act)
     }
 
     // ---- controls ----
@@ -620,15 +674,41 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
 
     private val people = Strip("Cast", false); private var castOn = false
 
-    private fun openCast() {
+    private var castAt = 0; private val castX = Glide(); private var castAsked = false
+    private fun hasCast() = !trailer && (item.isEpisode || item.roles.isNotEmpty())
+    private fun loadCast() {
+        if (castAsked) return
+        castAsked = true
         fun fill(r: List<Role>) = people.update(r.distinctBy { it.id }.take(40).map { x -> Item().apply { id = x.id; type = "person"; title = x.name; thumb = x.thumb; contentRating = x.role } })
-        ctl = false; castOn = true; showUntil = 0
-        if (people.items.isEmpty()) {
-            fill(item.roles)
-            if (item.isEpisode) Plex.load(Plex.full(item.grandId)) { p -> fill((p.items.firstOrNull()?.roles ?: emptyList<Role>()) + item.roles); if (castOn && people.items.isEmpty()) { castOn = false; say("Plex has no cast for this") }; invalidate() }
-            else if (item.roles.isEmpty()) { castOn = false; say("Plex has no cast for this") }
+        fill(item.roles)
+        if (item.isEpisode) Plex.load(Plex.full(item.grandId)) { p -> fill((p.items.firstOrNull()?.roles ?: emptyList<Role>()) + item.roles); invalidate() }
+    }
+    /** ☰ Cast: the cast row under the bar. */
+    private fun openCast() { loadCast(); ctl = true; ctlRow = 3; castAt = 0; peek(HOLD) }
+
+    /** The cast as round pictures with names, in the same place as the chapters. */
+    private fun drawCast(c: Canvas, top: Float, dt: Float): Boolean {
+        val l = people.items; val on = ctlRow == 3
+        if (l.isEmpty()) { val t = if (castAsked && !item.isEpisode) "Plex has no cast for this" else "Looking for the cast…"; c.drawText(t, Kit.M, top + 60, Kit.small); return false }
+        castAt = castAt.coerceIn(0, l.size - 1)
+        castX.to = (castAt * CAST_STEP - (1920 - 2 * Kit.M - CAST_D) / 2).coerceIn(0f, (l.size * CAST_STEP - (CAST_STEP - CAST_D) - (1920 - 2 * Kit.M)).coerceAtLeast(0f))
+        val busy = castX.step(dt)
+        c.save(); c.clipRect(0f, top - 20, 1920f, 1080f)
+        for (i in l.indices) {
+            val x = Kit.M + i * CAST_STEP - castX.v
+            if (x + CAST_STEP < 0 || x > 1920) continue
+            val w = l[i]; val r = CAST_D / 2; val cx = x + CAST_STEP / 2 - 10
+            val p = if (w.thumb.isEmpty()) null else Img.get(Img.key(w.thumb, CAST_D.toInt(), CAST_D.toInt()))
+            if (p != null) { c.save(); c.translate(cx - r, top); Kit.pic.alpha = 255; Kit.pic.shader = p.shader; c.drawCircle(r, r, r, Kit.pic); c.restore() }
+            else { Kit.fill.color = Kit.SURF2; c.drawCircle(cx, top + r, r, Kit.fill); val n = w.title.take(1); c.drawText(n, cx - Kit.head.measureText(n) / 2, top + r + 12, Kit.head) }
+            CanvasScreen.hit(c, cx - r, top, CAST_D, CAST_D + 40f) { ctlRow = 3; castAt = i; peek(HOLD) }
+            val sel = on && i == castAt
+            if (sel) { Kit.ring.color = Kit.LIME; c.drawCircle(cx, top + r, r + 6, Kit.ring) }
+            val nm = Kit.cut(w.title, Kit.label, CAST_STEP - 16); c.drawText(nm, cx - Kit.label.measureText(nm) / 2, top + CAST_D + 32, Kit.label)
+            if (w.contentRating.isNotEmpty()) { val ro = Kit.cut(w.contentRating, Kit.small, CAST_STEP - 16); c.drawText(ro, cx - Kit.small.measureText(ro) / 2, top + CAST_D + 58, Kit.small) }
         }
-        people.refocus()
+        c.restore()
+        return busy
     }
 
     private fun castKey(code: Int, ev: KeyEvent): Boolean {
@@ -645,8 +725,8 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     }
 
     private fun also(w: Item) = Plex.load("/library/people/${w.id}/media?${Plex.LITER}", { say("Can't reach Plex") }) { p ->
-        val l = p.items.filter { (it.type == "movie" || it.isShow) && it.id != item.id && it.id != item.grandId }
-        if (!dead && castOn) if (l.isEmpty()) say("Nothing else with ${w.title}") else openMenu("${w.title} is also in", l.map { it.title + if (it.year > 0) "  (${it.year})" else "" }, 0) { k ->
+        val l = Plex.newestFirst(p.items.filter { (it.type == "movie" || it.isShow) && it.id != item.id && it.id != item.grandId })
+        if (!dead && (castOn || ctl && ctlRow == 3)) if (l.isEmpty()) say("Nothing else with ${w.title}") else openMenu("${w.title} is also in", l.map { it.title + if (it.year > 0) "  (${it.year})" else "" }, 0) { k ->
             if (act.top === this) act.replace(DetailScreen(act, l[k]))
         }
     }
@@ -708,15 +788,20 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     private fun ctlKey(code: Int, ev: KeyEvent): Boolean {
         val l = buttons(); place(l)
         when (code) {
-            KeyEvent.KEYCODE_DPAD_UP -> if (ev.repeatCount == 0) { if (ctlRow > 0) ctlRow-- else { ctl = false; showUntil = 0; return true } }
-            KeyEvent.KEYCODE_DPAD_DOWN -> if (ctlRow == 0) ctlRow = 1 else if (ctlRow == 1 && hasChapters()) { ctlRow = 2; chAt = chapterNow() }
-            KeyEvent.KEYCODE_DPAD_LEFT -> if (ctlRow == 0) { seekBy(-1, ev); peek(HOLD); return true } else if (ctlRow == 2) { if (chAt > 0) chAt-- } else if (ctlAt > 0) ctlAt--
-            KeyEvent.KEYCODE_DPAD_RIGHT -> if (ctlRow == 0) { seekBy(1, ev); peek(HOLD); return true } else if (ctlRow == 2) { if (chAt < item.chapters.size - 1) chAt++ } else if (ctlAt < l.size - 1) ctlAt++
+            // Rows: 0 time bar, 1 buttons, 2 chapters, 3 cast. Chapters and cast share the space under the buttons.
+            KeyEvent.KEYCODE_DPAD_UP -> if (ev.repeatCount == 0) { when (ctlRow) { 3 -> ctlRow = if (hasChapters()) 2 else 1; 0 -> { ctl = false; showUntil = 0; return true }; else -> ctlRow-- } }
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (ev.repeatCount == 0) when (ctlRow) {
+                0 -> ctlRow = 1
+                1 -> if (hasChapters()) { ctlRow = 2; chAt = chapterNow() } else if (hasCast()) { loadCast(); ctlRow = 3 }
+                2 -> if (hasCast()) { loadCast(); ctlRow = 3 }
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (ctlRow == 0) { seekBy(-1, ev); peek(HOLD); return true } else if (ctlRow == 2) { if (chAt > 0) chAt-- } else if (ctlRow == 3) { if (castAt > 0) castAt-- } else if (ctlAt > 0) ctlAt--
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (ctlRow == 0) { seekBy(1, ev); peek(HOLD); return true } else if (ctlRow == 2) { if (chAt < item.chapters.size - 1) chAt++ } else if (ctlRow == 3) { if (castAt < people.items.size - 1) castAt++ } else if (ctlAt < l.size - 1) ctlAt++
             else -> {
                 if (!isOk(code)) return false
                 if (ev.repeatCount > 0) return true
                 if (seekTo >= 0) { App.ui.removeCallbacks(commit); commit.run() }
-                else if (ctlRow == 0) toggle() else if (ctlRow == 2) item.chapters.getOrNull(chAt)?.let { seek(it.start) } else { l[ctlAt].press(); if (!ctl) return true }
+                else if (ctlRow == 0) toggle() else if (ctlRow == 2) item.chapters.getOrNull(chAt)?.let { seek(it.start) } else if (ctlRow == 3) people.items.getOrNull(castAt)?.let { w -> also(w) } else { l[ctlAt].press(); if (!ctl) return true }
             }
         }
         ctlWas = l[ctlAt].id
@@ -742,6 +827,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             val p = if (ch.thumb.isEmpty()) null else Img.get(Img.key(ch.thumb, CH_W.toInt(), CH_H.toInt()))
             if (p != null) { c.save(); c.translate(x, top); Kit.pic.alpha = 255; Kit.pic.shader = p.shader; c.drawRoundRect(0f, 0f, CH_W, CH_H, 10f, 10f, Kit.pic); c.restore() }
             else { Kit.round(c, x, top, CH_W, CH_H, 10f, Kit.SURF2); val n = "${i + 1}"; c.drawText(n, x + CH_W / 2 - Kit.head.measureText(n) / 2, top + CH_H / 2 + 12, Kit.head) }
+            CanvasScreen.hit(c, x, top, CH_W, CH_H) { ctlRow = 2; chAt = i; peek(HOLD) }
             if (i == now) Kit.round(c, x, top + CH_H - 6, CH_W, 6f, 3f, Kit.LIME)
             if (on && i == chAt) { Kit.ring.color = Kit.LIME; c.drawRoundRect(x - 5, top - 5, x + CH_W + 5, top + CH_H + 5, 14f, 14f, Kit.ring) }
             val t = Kit.clock(ch.start) + (if (ch.title.isEmpty() || ch.title.startsWith("Chapter")) "" else "  " + ch.title)
@@ -797,6 +883,27 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     // ---- screensaver while paused ----
     private var lastKey = SystemClock.uptimeMillis()
     private val saverTick = Runnable { invalidate() }
+    /** Paused a while: what this is about, faded in over a darkened picture (like the big streaming apps). */
+    private var aboutAt = 0L; private var aboutText: android.text.StaticLayout? = null; private var aboutFor = ""
+    private val aboutShade = android.graphics.Paint()
+    private fun drawAbout(c: Canvas, now: Long): Boolean {
+        if (aboutAt == 0L) aboutAt = now
+        val a = ((now - aboutAt) / 400f).coerceIn(0f, 1f)
+        if (aboutFor != item.id) { aboutFor = item.id; aboutText = Kit.para(item.summary, Kit.body, 1000, 5) }
+        aboutShade.shader = android.graphics.LinearGradient(0f, 0f, 1300f, 0f, (0xD8 * a).toInt() shl 24, 0, android.graphics.Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, 1300f, 1080f, aboutShade)
+        val alpha = (255 * a).toInt()
+        val head = if (item.isEpisode) item.grandTitle else item.title
+        val sub = if (item.isEpisode) "S${item.parentIndex} · E${item.index}   ${item.title}" else Kit.meta(item)
+        Kit.title.alpha = alpha; Kit.meta.alpha = alpha; Kit.body.alpha = alpha
+        c.drawText(Kit.cut(head, Kit.title, 1100f), Kit.M, 300f, Kit.title)
+        c.drawText(Kit.cut(sub, Kit.meta, 1100f), Kit.M, 356f, Kit.meta)
+        aboutText?.let { t -> c.save(); c.translate(Kit.M, 390f); t.draw(c); c.restore() }
+        Kit.title.alpha = 255; Kit.meta.alpha = 255; Kit.body.alpha = 255
+        if (a < 1f) { postInvalidateDelayed(16); return true }
+        return false
+    }
+
     private fun saving(now: Long) = player?.playWhenReady == false && firstFrame && !menuOpen && message.isEmpty() && asking == null && adjust == 0 && !castOn && now - lastKey > SAVER
 
     /** The backdrop drifting slowly, with the clock and title moving round the screen each minute, so nothing is burnt in. */
@@ -812,7 +919,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             c.restore()
         }
         val cal = Calendar.getInstance()
-        val clock = String.format("%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+        val clock = Kit.hm(cal)
         val spot = ((now - lastKey) / 60000 % 4).toInt()
         val x = if (spot % 2 == 0) Kit.M + 40 else 1920 - Kit.M - 40 - 760f; val y = if (spot < 2) 200f else 760f
         c.drawText(clock, x, y, Kit.big)
@@ -823,6 +930,8 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     }
 
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
+        // A click on the picture brings up the controls; with them showing, it pauses or plays.
+        CanvasScreen.hit(c, 0f, 0f, 1920f, 1080f, false) { if (!ctl && !trailer) act.press(KeyEvent.KEYCODE_DPAD_DOWN) else toggle() }
         App.ui.removeCallbacks(saverTick)
         if (saving(now)) { if (subs.visibility != View.INVISIBLE) subs.visibility = View.INVISIBLE; drawSaver(c, now); return false }
         if (subs.visibility != View.VISIBLE) subs.visibility = View.VISIBLE
@@ -856,8 +965,9 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         }
         val show = now < showUntil || seekTo >= 0 || player?.playWhenReady == false
         if (ctl && !show && !menuOpen) ctl = false
-        val chs = ctl && hasChapters()
-        if (!chs && ctlRow == 2) ctlRow = 1
+        if (ctlRow == 2 && !hasChapters()) ctlRow = 1
+        if (ctlRow == 3 && !hasCast()) ctlRow = 1
+        val chs = ctl && ctlRow >= 2
         val up = if (chs) 330f else if (ctl) 110f else 0f
         // Keep subtitles clear of the bar.
         val lift = if (chs) -height * .38f else if (ctl) -height * .18f else if (show) -height * .08f else 0f
@@ -870,18 +980,41 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         }
         val b = button()
         if (b > 0 && !ctl) {
-            val t = if (b == 2) "Skip credits" + (if (countUntil > 0) "  ${((countUntil - now) / 1000 + 1).coerceAtLeast(1)}" else "") else if (marker?.type == "credits") "Skip credits" else "Skip intro"
-            val w = Kit.btn.measureText(t) + 56
-            Kit.pill(c, t, 1920 - Kit.M - w, if (show) 850f else 930f, true)
+            val secs = ((countUntil - now) / 1000 + 1).coerceAtLeast(1)
+            val n = next
+            val t = if (b == 2 && countUntil > 0) (if (n != null) "Next episode in $secs" else "Finishing in $secs") else if (marker?.type == "credits") "Skip credits" else "Skip intro"
+            val w = Kit.btn.measureText(t) + 56; val py = if (show) 850f else 930f
+            Kit.pill(c, t, 1920 - Kit.M - w, py, true)
+            if (b == 2 && countUntil > 0 && n != null) {
+                val pic = Img.get(n.wideKey)
+                val px = 1920 - Kit.M - Kit.WW; val pt = py - 40 - Kit.WH
+                if (pic != null) { c.save(); c.translate(px, pt); Kit.pic.alpha = 255; Kit.pic.shader = pic.shader; c.drawRoundRect(0f, 0f, Kit.WW.toFloat(), Kit.WH.toFloat(), 10f, 10f, Kit.pic); c.restore() }
+                else Kit.round(c, px, pt, Kit.WW.toFloat(), Kit.WH.toFloat(), 10f, Kit.SURF)
+                val up = Kit.cut(if (n.isEpisode) "S${n.parentIndex} · E${n.index}  ${n.title}" else n.title, Kit.label, 700f)
+                c.drawText(up, 1920 - Kit.M - Kit.label.measureText(up), py - 22, Kit.label)
+                c.drawText("OK to play now, Back to keep watching", 1920 - Kit.M - Kit.small.measureText("OK to play now, Back to keep watching"), py + 96, Kit.small)
+            }
         }
         if (!show && !ctl) return busy
+        val canAbout = player?.playWhenReady == false && !ctl && !menuOpen && !trailer && item.summary.isNotEmpty()
+        if (canAbout && now - lastKey > 5000) busy = drawAbout(c, now) || busy
+        else { aboutAt = 0L; if (canAbout) postInvalidateDelayed(5050 - (now - lastKey)) }
         Kit.fill.color = 0x99000000.toInt(); c.drawRect(0f, 930f - up, 1920f, 1080f, Kit.fill)
+        if (player?.playWhenReady == false) {
+            // The time of day in the top corner while paused, on a soft dark pill so it reads over any picture.
+            val k = Calendar.getInstance()
+            val tm = Kit.hm(k)
+            val tw = Kit.tabOn.measureText(tm)
+            Kit.round(c, 1920 - Kit.M - tw - 28, 34f, tw + 56, 58f, 29f, 0x99000000.toInt())
+            c.drawText(tm, 1920 - Kit.M - tw, 73f, Kit.tabOn)
+            postInvalidateDelayed(60_000L - System.currentTimeMillis() % 60_000L + 50)
+        }
         val d = dur().coerceAtLeast(1); val t = if (seekTo >= 0) seekTo else pos()
         val y = 1024f - up
         val name = Kit.cut(titleText + (if (subText.isEmpty()) "" else "    $subText"), Kit.body, 1100f)
         c.drawText(name, Kit.M, y - 40, Kit.body)
         val cal = Calendar.getInstance(); cal.timeInMillis += d - t
-        val r = (if (player?.playWhenReady == false) "Paused    " else "") + (if (Sleep.on) "Sleep: ${Sleep.label()}    " else "") + String.format("Ends %02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+        val r = (if (player?.playWhenReady == false) "Paused    " else "") + (if (Sleep.on) "Sleep: ${Sleep.label()}    " else "") + ("Ends " + Kit.hm(cal))
         c.drawText(r, 1920 - Kit.M - Kit.bodyDim.measureText(r), y - 40, Kit.bodyDim)
         val a = Kit.clock(t); val z = "-" + Kit.clock(d - t)
         val x0 = Kit.M + 130; val w = 1920 - 2 * Kit.M - 270
@@ -891,15 +1024,18 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         Kit.round(c, x0, y, w * ((player?.bufferedPosition ?: 0).toFloat() / d).coerceIn(0f, 1f), 6f, 3f, 0x44FFFFFF)
         Kit.round(c, x0, y, w * f, 6f, 3f, Kit.LIME)
         Kit.fill.color = Kit.LIME; c.drawCircle(x0 + w * f, y + 3, if (seekTo >= 0 || ctl && ctlRow == 0) 15f else 8f, Kit.fill)
+        // Clicking the time bar jumps to that point.
+        CanvasScreen.hit(c, x0 - 10, y - 24, w + 20, 54f, false) { run { seek(((CanvasScreen.clickX - x0) / w).coerceIn(0f, 1f).let { (it * d).toLong() }.coerceAtMost((d - 2000).coerceAtLeast(0))); peek() } }
         if (ctl) {
             val l = buttons(); place(l)
             val by = y + 72
             l.forEachIndexed { i, o ->
                 val on = ctlRow == 1 && i == ctlAt
+                CanvasScreen.hit(c, o.x - 44, by - 44, 88f, 88f) { ctlRow = 1; ctlAt = i; peek(HOLD) }
                 if (on) { Kit.fill.color = Kit.LIME; c.drawCircle(o.x, by, 34f, Kit.fill); c.drawText(o.name, o.x - Kit.small.measureText(o.name) / 2, by + 64, Kit.small) }
                 Icons.draw(c, o.icon, o.x, by, if (on) Kit.INK else Kit.TEXT, if (o.id == "Play") 1.1f else .95f)
             }
-            if (chs && drawChapters(c, by + 92, dt)) busy = true
+            if (chs && (if (ctlRow == 3) drawCast(c, by + 92, dt) else drawChapters(c, by + 92, dt))) busy = true
         }
         return busy
     }
@@ -909,6 +1045,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         const val HOLD = 8000L
         const val SAVER = 5 * 60000L
         const val CH_W = 256f; const val CH_H = 144f; const val CH_STEP = 280f
+        const val CAST_D = 140f; const val CAST_STEP = 210f
         private var lookFor = ""; private var shape = 0; private var quality = 0
         private val SHAPES = listOf("Normal", "Fill the screen", "Stretch", "Zoom in a bit", "Zoom in more")
         private val QUALITY = listOf(Q("Original", "1920x1080", 20000), Q("1080p, 12 Mbps", "1920x1080", 12000), Q("1080p, 8 Mbps", "1920x1080", 8000), Q("720p, 4 Mbps", "1280x720", 4000), Q("480p, 2 Mbps", "720x480", 2000))

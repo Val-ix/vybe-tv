@@ -11,10 +11,20 @@ object Opt {
     val autoSkip get() = b("autoSkip", false)
     val autoCredits get() = b("autoCredits", false)
     val autoNext get() = b("autoNext", true)
+    /** Seconds counted down at the closing credits before the next episode starts. */
+    val nextWait get() = App.prefs.getInt("nextWait", 5)
     val stillThere get() = b("stillThere", true)
     val askWho get() = b("askWho", false)
+    val matchRate get() = b("matchRate", false)
     val slideSecs get() = App.prefs.getInt("slideSecs", 6)
     val subSize get() = App.prefs.getInt("subSize", 1)
+    val subBox get() = b("subBox", false)
+    val clock12 get() = b("clock12", false)
+    val crashReports get() = b("crashReports", true)
+    val debugLog get() = b("debugLog", false)
+    val autoUpdate get() = b("autoUpdate", true)
+    /** Film and show pages: the button row as round icons. */
+    val iconButtons get() = b("iconButtons", false)
     /** Milliseconds; positive means the sound is heard later. */
     val soundDelay get() = App.prefs.getInt("soundDelay", 0)
     /** Continue watching: 0 episode pictures, 1 season posters, 2 show posters */
@@ -57,10 +67,18 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         Opt2("Continue watching titles", { CW_TEXT[Opt.cwText] }) {
             s.openMenu("Continue watching titles", CW_TEXT, Opt.cwText, null, Opt.cwText) { k -> App.prefs.edit().putInt("cwText", k).apply(); m.restart(); s.say("Continue watching: ${CW_TEXT[k]}") }
         },
+        Opt2("Match the TV to each film's frame rate", { if (!Opt.matchRate) "Off" else if (Rate.hidden(act)) "On  (needs a Fire TV setting)" else "On" }) {
+            val on = !Opt.matchRate; App.prefs.edit().putBoolean("matchRate", on).apply()
+            if (on && Rate.hidden(act)) s.say("Also turn on Match Original Frame Rate: Fire TV Settings, Display & Sounds, Display")
+        },
         flip("Play next episode automatically", "autoNext", true),
+        Opt2("Countdown before the next episode", { "${Opt.nextWait} seconds" }) { App.prefs.edit().putInt("nextWait", Opt.nextWait % 30 + 5).apply() },
         flip("Ask if you're still watching after 3 episodes", "stillThere", true),
         flip("Skip intros automatically", "autoSkip", false),
         flip("Skip credits automatically", "autoCredits", false),
+        flip("Subtitles on a dark box", "subBox", false),
+        Opt2("24-hour clock", { if (Opt.clock12) "Off" else "On" }) { App.prefs.edit().putBoolean("clock12", !Opt.clock12).apply() },
+        Opt2("Buttons on film and show pages", { if (Opt.iconButtons) "Icons" else "Words" }) { App.prefs.edit().putBoolean("iconButtons", !Opt.iconButtons).apply() },
         Opt2("Subtitle size", { listOf("Small", "Medium", "Large")[Opt.subSize] }) { App.prefs.edit().putInt("subSize", (Opt.subSize + 1) % 3).apply() },
         Opt2("Sound delay", { if (Opt.soundDelay == 0) "Set it while playing" else Shift.label(Opt.soundDelay) + "  (press to clear)" }) { App.prefs.edit().putInt("soundDelay", 0).apply() },
         Opt2("Slideshow: seconds for each picture", { "${Opt.slideSecs}" }) { val o = listOf(4, 6, 10, 15, 30); App.prefs.edit().putInt("slideSecs", o[(o.indexOf(Opt.slideSecs) + 1) % o.size]).apply() },
@@ -80,6 +98,11 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         },
         Opt2("Rebuild search list", { "${Index.size} titles" }) { Index.rebuild(m.sections); s.say("Rebuilding in the background") },
         Opt2("Clear saved pictures", { "" }) { Img.clearDisk(); s.say("Saved pictures cleared") },
+        Opt2("Check for updates", { "You have ${BuildConfig.VERSION_NAME}" }) { Update.check(s, false) },
+        flip("Check for updates automatically", "autoUpdate", true),
+        flip("Save crash reports", "crashReports", true),
+        flip("Debug logging", "debugLog", false),
+        Opt2("View logs", { val n = Logs.crashes().size; if (n == 0) "No crashes" else if (n == 1) "1 crash report" else "$n crash reports" }) { act.push(LogScreen(act)) },
         Opt2("About", { "Vybe ${BuildConfig.VERSION_NAME}" }) { act.push(AboutScreen(act)) })
 
     private fun ask(title: String, now: String, ok: (String) -> Unit) {
@@ -87,15 +110,52 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         AlertDialog.Builder(act).setTitle(title).setView(t).setPositiveButton("Save") { _, _ -> ok(t.text.toString().trim()) }.setNegativeButton("Cancel", null).show()
     }
 
+    /** What each setting does, shown beside the list for the one highlighted. */
+    private val about = mapOf(
+        "Highlight colour" to "The colour of the highlight, buttons and progress bars throughout the app.",
+        "24-hour clock" to "Shows times as 21:47. Turn it off for 9:47pm. Changes the clock, Ends times and the paused clock.",
+        "Buttons on film and show pages" to "Words shows each button's name. Icons shows round icons, with the name under the one highlighted.",
+        "Continue watching shows" to "The picture used for shows in Continue watching: the episode itself, its season poster, or the show poster.",
+        "Continue watching titles" to "How much text sits under each Continue watching picture: show and episode, show only, or none.",
+        "Match the TV to each film's frame rate" to "Switches the TV to the film's own frame rate before it starts, for smoother motion. Needs Fire TV's Match Original Frame Rate turned on too.",
+        "Play next episode automatically" to "When an episode finishes, the next one starts by itself.",
+        "Countdown before the next episode" to "How long the countdown runs at the closing credits before the next episode starts. Press OK to change: 5 to 30 seconds.",
+        "Ask if you're still watching after 3 episodes" to "After three episodes in a row with no buttons pressed, stop and ask, so it doesn't play all night.",
+        "Skip intros automatically" to "Jumps over opening titles by itself, where Plex has marked them.",
+        "Skip credits automatically" to "Jumps over the closing credits by itself, where Plex has marked them, and counts down to the next episode.",
+        "Subtitle size" to "Small, medium or large subtitles.",
+        "Subtitles on a dark box" to "Puts subtitles on a soft dark background, easier to read over bright scenes. Off gives white text with a black outline.",
+        "Sound delay" to "Moves the sound earlier or later if it doesn't match lips. Set it while playing from the Sound button; press here to clear it.",
+        "Show the doorbell over films" to "When the doorbell rings, show who's there over whatever is playing.",
+        "Slideshow: seconds for each picture" to "How long each picture stays on screen in a slideshow.",
+        "Libraries" to "Choose which libraries appear in the side menu and on Home, and their order.",
+        "Home rows" to "Put the rows on Home back to the usual set and order.",
+        "Rebuild search list" to "Search uses a list of your titles kept on the stick so it's instant. Rebuild it if something new doesn't show up.",
+        "Clear saved pictures" to "Deletes the posters and pictures kept on the stick. They load again as you browse.",
+        "Switch user" to "Change who's watching, so progress and Continue watching are theirs. People with a Plex PIN are asked for it.",
+        "When the app opens" to "Carry on as the last person, ask who's watching each time, or always open as one person.",
+        "Saved PINs" to "PINs remembered on this TV, so those people aren't asked again. Press to forget them all.",
+        "Plex sign-in" to "Your Plex account, used to reach your server and switch between people. Press to sign out.",
+        "Plex server address" to "The address of your Plex server. Set by itself when you sign in; change it only if it moves.",
+        "Seerr address" to "Where your Seerr or Overseerr is, for requesting films and shows you don't have yet.",
+        "About" to "Version, what's new and the remote's buttons.",
+        "Check for updates" to "Looks for a newer Vybe on its GitHub page and offers to install it. Android asks you to confirm.",
+        "Check for updates automatically" to "Looks once a day when the app opens and tells you if there's a newer version. Nothing else is sent.",
+        "Save crash reports" to "If Vybe ever closes by itself, keep a note of what went wrong. Kept on this TV only; see View logs.",
+        "Debug logging" to "Keep a detailed record of what the app does, to help track down a problem. Leave off normally.",
+        "View logs" to "Read the crash reports and the log on screen. Press ☰ there to delete them.")
+
     /** The same settings, under headings, most used first. */
     private val groups = listOf(
-        "LOOK" to listOf("Highlight colour", "Continue watching shows", "Continue watching titles"),
-        "PLAYING" to listOf("Play next episode automatically", "Ask if you're still watching after 3 episodes", "Skip intros automatically", "Skip credits automatically", "Subtitle size", "Sound delay", "Show the doorbell over films"),
+        "LOOK" to listOf("Highlight colour", "24-hour clock", "Buttons on film and show pages", "Continue watching shows", "Continue watching titles"),
+        "PLAYING" to listOf("Match the TV to each film's frame rate", "Play next episode automatically", "Countdown before the next episode", "Ask if you're still watching after 3 episodes", "Skip intros automatically", "Skip credits automatically", "Subtitle size", "Subtitles on a dark box", "Sound delay", "Show the doorbell over films"),
         "PICTURES" to listOf("Slideshow: seconds for each picture"),
         "HOME AND LIBRARIES" to listOf("Libraries", "Home rows", "Rebuild search list", "Clear saved pictures"),
         "PROFILES" to listOf("Switch user", "When the app opens", "Saved PINs", "Plex sign-in"),
         "SERVER" to listOf("Plex server address", "Seerr address"),
+        "UPDATES AND HELP" to listOf("Check for updates", "Check for updates automatically", "Save crash reports", "Debug logging", "View logs"),
         "" to listOf("About"))
+    private var descFor = ""; private var desc: android.text.StaticLayout? = null; private var descHead: android.text.StaticLayout? = null
     private val rows: List<Opt2>; private val heads = ArrayList<Pair<String, Float>>(); private val ys: FloatArray; private val tall: Float
     init {
         val l = ArrayList<Opt2>(); val y = ArrayList<Float>(); var at = 130f
@@ -117,12 +177,22 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         rows.forEachIndexed { i, o ->
             val y = ys[i] - sy.v; val on = focused && i == sel
             if (y < 30 || y > 1080) return@forEachIndexed
+            CanvasScreen.hit(c, Kit.M, y, 1400f, 76f) { sel = i }
             Kit.round(c, Kit.M, y, 1400f, 76f, 16f, if (on) Kit.LIME else Kit.SURF)
             c.drawText(o.name, Kit.M + 34, y + 48, if (on) Kit.btnOn else Kit.btn)
             val v = Kit.cut(o.value(), Kit.btn, 600f)
             c.drawText(v, Kit.M + 1366 - (if (on) Kit.btnOn else Kit.bodyDim).measureText(v), y + 48, if (on) Kit.btnOn else Kit.bodyDim)
         }
         c.restore()
+        // The highlighted setting explained, in the space on the right.
+        if (focused) rows.getOrNull(sel)?.let { o ->
+            val d = about[o.name] ?: return@let
+            if (descFor != o.name) { descFor = o.name; desc = Kit.para(d, Kit.bodyDim, 300, 14); descHead = Kit.para(o.name, Kit.head, 300, 3) }
+            val x = Kit.M + 1440f; var y = 184f
+            Kit.fill.color = Kit.LIME; c.drawRoundRect(x, y, x + 40, y + 5, 3f, 3f, Kit.fill); y += 30
+            descHead?.let { c.save(); c.translate(x, y); it.draw(c); c.restore(); y += it.height + 16 }
+            desc?.let { c.save(); c.translate(x, y); it.draw(c); c.restore() }
+        }
         return busy
     }
 
@@ -146,23 +216,41 @@ class AboutScreen(a: MainActivity) : CanvasScreen(a) {
         "Up from the top of a page reaches Refresh and Settings, beside the clock. Hold OK on a title to mark it seen or not seen.",
         "In a library, Right from the last column opens the A to Z strip.",
         "Music carries on while you look round. It stops when a film starts or you leave the app.",
-        "While playing: Left/Right seek, Down for the control bar (Down again for chapters), ☰ for everything else.")
+        "While playing: Left/Right seek, Down for the control bar, Down again for chapters, Down again for the cast, ☰ for everything else.")
     /** Only what is new in this version. */
     private val news = listOf(
-        "Switch user from the side menu, like the Plex app.",
-        "People with a Plex Home PIN get a PIN pad you can use with the remote's arrows or number keys.",
-        "Tick Remember PIN on this TV and that person won't be asked again. The PIN is stored encrypted, and Settings, Saved PINs forgets them all.",
-        "The app can sign in as a chosen person every time it opens: Settings, When the app opens. Or press ☰ on a person in Switch user.",
-        "Signing in to Plex now also connects to your server with your account, over Plex's secure address, so the server can require a login for everything.")
+        "Who's watching: after signing in, pick who's watching from large profile pictures, with a PIN pad for anyone who has a PIN.",
+        "The side menu shows who's watching at the top, with their Plex picture. Press it to switch.",
+        "Match the TV to each film's frame rate: Settings, Playing. Off unless you turn it on, and it needs Fire TV's Match Original Frame Rate setting.",
+        "While a film is paused the time shows in the top right corner.",
+        "Something half watched asks whether to resume or start from the beginning.",
+        "Sound and subtitle choices are remembered for each show, so the next episode uses the same languages.",
+        "While playing, Down shows the time bar and buttons, Down again the chapters, and Down again the cast with their pictures.",
+        "Skip credits at the end of an episode counts down before the next one starts: 5 seconds, or up to 30 in Settings, Playing.",
+        "An actor's page shows their picture, how many of their titles you have, and the year under each one, newest first.",
+        "Paused for a few seconds: the title and what it's about fade in.",
+        "The next-episode countdown shows the next episode's picture.",
+        "Film and episode pages say when it would end if you start now. Seasons show how many you've watched.",
+        "Episodes show their air date, and NEW on unwatched ones added this week.",
+        "IMDb, Rotten Tomatoes and TMDB scores with their badges, under the date, when Plex has them.",
+        "Settings: a 24-hour clock you can turn off for 12-hour times, and subtitles on a dark box.",
+        "OK on a show in Continue watching opens its season with that episode highlighted. Play on the remote still starts it straight away.",
+        "Show pages have the seasons as tabs along the top.",
+        "Settings, Look: buttons on film and show pages as round icons, and a gold highlight colour.",
+        "Settings explains the highlighted setting on the right.",
+        "Settings, Updates and help: check for updates, crash reports, debug logging and a log viewer.",
+        "A mouse or touch works too: click a poster, button, setting or menu item to pick it, and the scroll wheel moves like the arrow keys. While playing, click the picture for the controls, and the time bar to jump.")
     private val texts = news.map { Kit.para(it, Kit.body, 1640, 4) }
     private val sy = Glide()
     private val tall: Float
     init { var y = 230f + help.size * 50f + 70; for (t in texts) y += t.height + 24; tall = y + 40 }
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
         val busy = sy.step(dt)
-        c.save(); c.translate(0f, -sy.v)
+        // Name and version stay put; everything under them scrolls.
         val lw = Logo.full(c, Kit.M, 98f, 54f)
         c.drawText(BuildConfig.VERSION_NAME, Kit.M + lw + 26, 152f, Kit.titleDim)
+        if (sy.v > 4f) { Kit.fill.color = 0x22FFFFFF; c.drawRect(Kit.M, 186f, 1920 - Kit.M, 188f, Kit.fill) }
+        c.save(); c.clipRect(0f, 190f, 1920f, 1080f); c.translate(0f, -sy.v)
         help.forEachIndexed { i, l -> c.drawText(Kit.cut(l, Kit.body, 1920 - 2 * Kit.M), Kit.M, 230f + i * 50, if (l == "Remote") Kit.head else Kit.body) }
         var y = 230f + help.size * 50f + 20
         c.drawText("What's new in ${BuildConfig.VERSION_NAME}", Kit.M, y, Kit.head); y += 50

@@ -102,7 +102,7 @@ class SignInScreen(a: MainActivity, private val account: Boolean = false, privat
                 invalidate()
                 if (!live) return@post
                 choices?.let { l -> choices = null; status = "Which server?"; openMenu("Which server?", l.map { it.name + if (it.owned) "" else "  (shared)" }, 0) { k -> pick(l[k]) } }
-                if (done) { if (act.top === this) act.pop(); if (!account) act.main.restart(); after?.invoke() } else if (code.isNotEmpty()) App.ui.postDelayed({ poll() }, 2500)
+                if (done) { if (act.top === this) act.pop(); if (!account) act.main.restart(); if (after == null) Who.askIfNeeded(act); after?.invoke() } else if (code.isNotEmpty()) App.ui.postDelayed({ poll() }, 2500)
             }
         }
     }
@@ -150,10 +150,8 @@ class SignInScreen(a: MainActivity, private val account: Boolean = false, privat
 
 
 /** Who is watching. With nobody picked, the server treats the house as its owner. */
-class ProfilesScreen(a: MainActivity) : CanvasScreen(a) {
+class ProfilesScreen(a: MainActivity, private val must: Boolean = false) : CanvasScreen(a) {
     private var users: List<Who.User> = Who.users(); private var sel = 0; private var note = ""; private var busy = false
-    private val sy = Glide()
-
     init { sel = users.indexOfFirst { it.name == Profile.name }.coerceAtLeast(0) }
 
     override fun onShow() {
@@ -167,6 +165,9 @@ class ProfilesScreen(a: MainActivity) : CanvasScreen(a) {
             catch (_: Exception) { App.ui.post { if (users.isEmpty()) note = "Can't reach plex.tv"; invalidate() } }
         }
     }
+
+    /** When someone has to be picked (first sign-in, or "Ask who's watching"), Back doesn't skip it. */
+    override fun back(): Boolean { if (!must || users.isEmpty()) return false; say("Pick who's watching"); return true }
 
     private fun pick(u: Who.User) {
         if (busy) return
@@ -182,39 +183,62 @@ class ProfilesScreen(a: MainActivity) : CanvasScreen(a) {
         openMenu(u.name, l.map { it.first }, 0) { k -> l[k].second(); invalidate() }
     }
 
+    private val ring = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = 7f }
+    private companion object { const val PER = 5; const val R = 92f; const val STEP = 300f; const val ROW = 360f }
+
+    /** Centre of person [i]: rows of up to five, each row centred on the screen. */
+    private fun spot(i: Int): Pair<Float, Float> {
+        val row = i / PER; val inRow = minOf(PER, users.size - row * PER)
+        val x = 960f - (inRow - 1) * STEP / 2 + (i % PER) * STEP
+        val rows = (users.size + PER - 1) / PER
+        val y = 540f - (rows - 1) * ROW / 2 + row * ROW - 30f
+        return x to y
+    }
+
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
-        c.drawText("Who's watching?", Kit.M, 150f, Kit.title)
-        c.drawText(note.ifEmpty { if (users.isEmpty()) "" else "OK to switch     ☰ for options" }, Kit.M, 220f, Kit.bodyDim)
-        val b = sy.step(dt)
-        c.save(); c.clipRect(0f, 250f, 1920f, 1080f)
+        fun centre(t: String, y: Float, p: android.graphics.Paint, cx: Float = 960f) = c.drawText(t, cx - p.measureText(t) / 2, y, p)
+        val top = if (users.isEmpty()) 540f else spot(0).second - R - 130f
+        centre("Who's watching?", top, Kit.title)
+        val hint = note.ifEmpty { if (users.isEmpty()) "" else "OK to pick     ☰ for options" }
+        centre(hint, top + 56f, Kit.bodyDim)
         users.forEachIndexed { i, u ->
-            val y = 270f + i * 104f - sy.v; val on = i == sel
-            Kit.round(c, Kit.M, y, 900f, 88f, 16f, if (on) Kit.LIME else Kit.SURF)
-            Icons.draw(c, "User", Kit.M + 44, y + 44, if (on) Kit.INK else Kit.DIM, .8f)
-            c.drawText(Kit.cut(u.name, Kit.btn, 460f), Kit.M + 84, y + 55, if (on) Kit.btnOn else Kit.btn)
-            val tags = listOfNotNull(if (u.name == Profile.name) "Now" else null, if (Who.startAs == u.uuid) "Opens as" else null,
+            val (x, y) = spot(i); val on = i == sel
+            CanvasScreen.hit(c, x - R - 10, y - R - 10, 2 * R + 20, 2 * R + 120) { sel = i }
+            val r = if (on) R * 1.08f else R
+            Avatar.draw(c, x, y, r, if (on) Kit.INK else Kit.DIM, u) { invalidate() }
+            if (on) { ring.color = Kit.LIME; c.drawCircle(x, y, r + 10f, ring) }
+            val name = Kit.cut(u.name, if (on) Kit.tabOn else Kit.tab, STEP - 30f)
+            centre(name, y + R + 62f, if (on) Kit.tabOn else Kit.tab, x)
+            val tags = listOfNotNull(if (u.name == Profile.name) "Watching now" else null, if (Who.startAs == u.uuid) "Opens as" else null,
                 if (u.locked) (if (Pins.has(u.uuid)) "PIN saved" else "PIN") else null).joinToString("  ·  ")
-            c.drawText(tags, Kit.M + 866 - Kit.btn.measureText(tags), y + 55, if (on) Kit.btnOn else Kit.bodyDim)
+            if (tags.isNotEmpty()) centre(Kit.cut(tags, Kit.small, STEP - 20f), y + R + 98f, Kit.small, x)
         }
-        c.restore()
-        return b
+        return false
     }
 
     override fun key(code: Int, ev: KeyEvent): Boolean {
+        val n = users.size
         when (code) {
-            KeyEvent.KEYCODE_DPAD_UP -> if (sel > 0) sel--
-            KeyEvent.KEYCODE_DPAD_DOWN -> if (sel < users.size - 1) sel++
+            KeyEvent.KEYCODE_DPAD_LEFT -> if (sel > 0) sel--
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (sel < n - 1) sel++
+            KeyEvent.KEYCODE_DPAD_UP -> if (sel >= PER) sel -= PER
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (sel + PER < n) sel += PER else if (sel / PER < (n - 1) / PER) sel = n - 1
             KeyEvent.KEYCODE_MENU -> { if (ev.repeatCount == 0 && !busy) users.getOrNull(sel)?.let { options(it) } }
             else -> { if (!isOk(code)) return false; if (ev.repeatCount == 0) users.getOrNull(sel)?.let { pick(it) } }
         }
-        sy.to = (sel * 104f - 520f).coerceAtLeast(0f)
+        invalidate()
         return true
     }
 }
 
 /** Film and show requests. Signs in to Seerr as whoever is watching, with their Plex account. */
 object Seerr {
-    val base get() = App.prefs.getString("seerr", "")!!.ifEmpty { Regex("^https?://[^/:]+").find(Plex.base)?.value?.replace("https:", "http:") + ":5055" }
+    /** Set in Settings, or guessed as port 5055 on the Plex machine (its plain address, not Plex's secure name). */
+    val base get() = App.prefs.getString("seerr", "")!!.ifEmpty {
+        val host = Regex("^https?://([^/:]+)").find(Plex.base)?.groupValues?.get(1) ?: ""
+        val ip = Regex("^(\\d+)-(\\d+)-(\\d+)-(\\d+)\\..*plex\\.direct$").find(host)?.groupValues?.drop(1)?.joinToString(".")
+        "http://" + (ip ?: host) + ":5055"
+    }
     private var cookie: String? = null
     fun forget() { cookie = null }
 
@@ -241,7 +265,7 @@ object Seerr {
     }
 
     class Hit(val item: Item, val tmdb: Int, val tv: Boolean, val status: Int, val plexId: String) {
-        val state get() = when (status) { 5 -> "In Plex"; 4 -> "Partly in Plex"; 3 -> "On its way"; 2 -> "Requested"; else -> "" }
+        val state get() = when (status) { 5 -> "In your library"; 4 -> "Partly in your library"; 3 -> "On its way"; 2 -> "Requested"; else -> "" }
     }
 
     /** Blocking. */
@@ -298,7 +322,7 @@ class RequestScreen(a: MainActivity, private val q: String) : CanvasScreen(a) {
     private fun pick(h: Seerr.Hit) {
         if (h.plexId.isNotEmpty() && h.status == 5) { act.open(h.plexItem()); return }
         val l = ArrayList<Pair<String, () -> Unit>>()
-        if (h.plexId.isNotEmpty()) l.add("Open in Plex" to { act.open(h.plexItem()) })
+        if (h.plexId.isNotEmpty()) l.add("Open" to { act.open(h.plexItem()) })
         if (h.status == 2 || h.status == 3 || h.status == 5) { if (l.isEmpty()) { say("${h.state} already"); return } }
         if (!h.tv) { if (h.status < 2) l.add("Request this film" to { send(h, null) }) }
         else {
@@ -332,6 +356,7 @@ class RequestScreen(a: MainActivity, private val q: String) : CanvasScreen(a) {
             val y = 160f + (i / cols) * rowH - sy.v
             if (y > 1080 || y < -rowH) continue
             val x = Kit.M + (i % cols) * (Kit.PW + 24f)
+            CanvasScreen.hit(c, x, y, Kit.PW.toFloat(), Kit.PH.toFloat()) { if (sel != i) { sel = i; f = 0f } }
             busy = Kit.card(c, hits[i].item, x, y, false, if (i == sel) f else 0f, true, now) || busy
             val st = hits[i].state
             if (st.isNotEmpty()) { val w = Kit.badge.measureText(st); Kit.round(c, x + 10, y + 10, w + 24, 36f, 8f, Kit.LIME); c.drawText(st, x + 22, y + 36, Kit.badge) }

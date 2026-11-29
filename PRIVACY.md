@@ -6,7 +6,7 @@ Vybe is a video and music player for your own Plex Media Server. This page expla
 
 ## What Vybe collects
 
-**Nothing.** Vybe has no ads, no analytics, no crash reporting and no tracking of any kind. The developer receives no information about you or how you use the app.
+**Nothing.** Vybe has no ads, no analytics and no tracking of any kind. The developer receives no information about you or how you use the app. Crash reports and logs, if you keep them, stay on your TV device (see below) and are never sent anywhere.
 
 ## Where Vybe connects
 
@@ -15,6 +15,7 @@ Vybe only connects to:
 - **Your Plex Media Server**, to show and play your films, shows, music and photos.
 - **plex.tv**, operated by Plex, Inc., when you sign in with your Plex account, to find your servers and to switch between Plex Home users. Plex's own privacy policy applies to your Plex account.
 - **Seerr or Home Assistant**, only if you set them up yourself in Settings.
+- **GitHub** (api.github.com and github.com), to see whether a newer version of Vybe exists and to download it if you choose to install it. This is a plain request for the latest release; nothing about you or your library is included. Turn off Settings → Check for updates automatically to stop the daily check.
 
 ## What is stored on your device
 
@@ -23,6 +24,7 @@ Vybe keeps these on your TV device only, inside the app's private storage:
 - Your Plex sign-in, as the access keys Plex issues. Vybe never sees or stores your Plex password.
 - Your settings and layout choices.
 - Saved copies of pictures and your Home screen, so the app opens quickly.
+- Crash reports (on by default) and a debug log (off by default), in the app's own folder on the device. Settings → View logs shows them and can delete them.
 - Plex Home PINs, only if you tick "Remember PIN on this TV". These are encrypted with a key held in the device's secure keystore.
 
 None of this is backed up or sent anywhere. Uninstalling Vybe deletes all of it. Settings → Plex sign-in signs you out, and Settings → Saved PINs forgets all saved PINs.

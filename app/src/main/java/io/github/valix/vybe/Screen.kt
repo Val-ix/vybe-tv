@@ -2,6 +2,7 @@ package io.github.valix.vybe
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.RectF
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
@@ -22,6 +23,18 @@ abstract class CanvasScreen(val act: MainActivity) : View(act as Context) {
     open fun back() = false
     abstract fun paint(c: Canvas, dt: Float, now: Long): Boolean
     abstract fun key(code: Int, ev: KeyEvent): Boolean
+
+    /** Places a mouse click can land on, noted while drawing (screen pixels), last drawn on top. */
+    class Hit(val r: RectF, val ok: Boolean, var focus: () -> Unit)
+    val clickAreas = ArrayList<Hit>()
+
+    /** A click: highlight what's under the pointer and, for most things, press OK on it. */
+    fun click(x: Float, y: Float) {
+        val h = clickAreas.lastOrNull { it.r.contains(x, y) } ?: return
+        clickX = if (width > 0) x * 1920f / width else x
+        h.focus(); invalidate()
+        if (h.ok) act.press(KeyEvent.KEYCODE_DPAD_CENTER)
+    }
 
     val menuOpen get() = menu != null
     /** [back] runs when Back closes it, so a sub-menu can go back to its parent. */
@@ -48,6 +61,7 @@ abstract class CanvasScreen(val act: MainActivity) : View(act as Context) {
         val now = SystemClock.uptimeMillis()
         val dt = if (last == 0L || now - last > 100) .016f else (now - last) / 1000f
         last = now
+        clickAreas.clear(); drawing = this
         c.save()
         c.scale(width / 1920f, height / 1080f)
         var busy = paint(c, dt, now)
@@ -58,10 +72,24 @@ abstract class CanvasScreen(val act: MainActivity) : View(act as Context) {
             Kit.round(c, (1920 - w) / 2, toastY, w, 76f, 38f, Kit.SURF2); c.drawText(toast, (1920 - w) / 2 + 40, toastY + 48, Kit.body)
         }
         c.restore()
+        drawing = null
         if (busy) postInvalidateOnAnimation() else last = 0
     }
 
     companion object {
+        /** The screen being drawn, so shared pieces (rows of posters, menus) can note where they are. */
+        var drawing: CanvasScreen? = null
+        /** Across the screen (0-1920) where the last click landed. */
+        var clickX = 0f
+        private val tmp = RectF(); private val clip = android.graphics.Rect()
+        /** Notes a clickable area x,y,w,h in the canvas's current units; [focus] highlights it, then OK is pressed if [ok]. */
+        fun hit(c: Canvas, x: Float, y: Float, w: Float, h: Float, ok: Boolean = true, focus: () -> Unit) {
+            val s = drawing ?: return
+            tmp.set(x, y, x + w, y + h)
+            if (c.getClipBounds(clip) && !tmp.intersect(clip.left.toFloat(), clip.top.toFloat(), clip.right.toFloat(), clip.bottom.toFloat())) return
+            @Suppress("DEPRECATION") c.matrix.mapRect(tmp)
+            s.clickAreas.add(Hit(RectF(tmp), ok, focus))
+        }
         fun isOk(k: Int) = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER || k == KeyEvent.KEYCODE_BUTTON_A
         fun isPlay(k: Int) = k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY
     }
@@ -97,10 +125,14 @@ class Menu(title: String, labels: List<String>, var sel: Int, val pick: (Int) ->
         Kit.fill.color = 0xF2121A1D.toInt(); c.drawRect(x, 0f, 2000f, 1080f, Kit.fill)
         c.drawText(Kit.cut(head, Kit.head, r - x - 70), x + 56, 104f, Kit.head)
         if (sub.isNotEmpty()) c.drawText(Kit.cut(sub, Kit.small, r - x - 70), x + 56, 142f, Kit.small)
+        val scr = CanvasScreen.drawing
+        CanvasScreen.hit(c, 0f, 0f, x, 1080f, false) { scr?.act?.press(KeyEvent.KEYCODE_BACK) }
+        CanvasScreen.hit(c, x, 0f, 1920f - x, 1080f, false) { }
         c.save(); c.clipRect(x, TOP - 10, 1920f, 1080f)
         for (i in names.indices) {
             val y = TOP + i * ROW - sy.v
             if (y < TOP - ROW || y > 1080) continue
+            CanvasScreen.hit(c, x + 28, y, r - x - 28, 64f) { sel = i }
             val on = i == sel
             if (on) Kit.round(c, x + 28, y, r - x - 28, 64f, 32f, Kit.LIME)
             val tp = if (on) Kit.btnOn else Kit.btn

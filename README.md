@@ -7,20 +7,17 @@
 
 # Vybe
 
-A fast, lightweight Plex client for Android TV and Amazon Fire TV.
+A fast, lightweight player for your Plex Media Server, for Android TV and Amazon Fire TV.
 
 > **New:** Vybe is brand new and still being tested, so expect a few rough edges. Bug reports, ideas and feedback are very welcome: please [open an issue](../../issues).
 
 Vybe is built for speed on low-powered streaming sticks. It draws each screen itself instead of using heavy UI toolkits, saves your Home screen so it appears instantly, and searches a local list of your titles rather than waiting on the server.
 
-On a Fire TV Stick 4K Max, compared with the official Plex app:
+Measured on a Fire TV Stick 4K Max:
 
-| | Vybe | Plex |
-|---|---|---|
-| App open | 0.25 s | 0.67 s |
-| Home screen filled | under 1 s | 7–8 s |
-| Memory used | 65 MB | 269 MB |
-| Slow frames while scrolling | 2.7 % | 7.9 % |
+- Opens in about a third of a second.
+- Home appears in under a second, from its saved copy, then refreshes.
+- Uses about 65 MB of memory.
 
 ## Screenshots
 
@@ -47,6 +44,9 @@ On a Fire TV Stick 4K Max, compared with the official Plex app:
 - **Music**: artists, albums and playlists (big playlists shuffle across the whole list), with a now-playing screen.
 - **Photos**: viewer and slideshow.
 - **Plex Home users**: switch from the side menu, with a PIN pad for the remote. PINs can be remembered on the TV (encrypted), and the app can open as a chosen person automatically.
+- **Frame-rate matching** (optional): switches the TV to the film's frame rate, then back. On Fire TV it needs *Match Original Frame Rate* turned on in the Fire TV display settings.
+- **Mouse and touch**: click posters, buttons, settings and menus; the scroll wheel works like the arrow keys.
+- **Updates**: checks this page for new releases and installs them (Settings → Updates and help).
 - **Seerr** requests (optional).
 - **Small touches**:
   - Hold OK on a title to mark it watched or unwatched.
@@ -103,7 +103,6 @@ Vybe has no ads, analytics or tracking. It only talks to your Plex server, to pl
 ## Not supported (yet)
 
 - Live TV and DVR
-- Matching the TV's frame rate to the video
 - Picture previews while seeking
 
 ## Notes

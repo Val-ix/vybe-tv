@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -30,6 +31,11 @@ class MainActivity : Activity() {
         if (Plex.base.isEmpty()) push(SetupScreen(this))
         else if (intent?.data == null) Who.atOpen(this)
         link(intent)
+        // A crash last time? Say so once. Then, at most once a day, look for a newer version.
+        App.ui.postDelayed({
+            if (Logs.newCrash()) top?.say("Vybe closed unexpectedly last time. Settings, View logs has the details.")
+            else top?.let { Update.daily(it) }
+        }, 4000)
     }
 
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); link(i) }
@@ -116,6 +122,19 @@ class MainActivity : Activity() {
     private fun rest() { App.ui.removeCallbacks(idle); if (Music.playing) App.ui.postDelayed(idle, 180000) }
 
     fun play(i: Item, resume: Boolean = true, media: Int = 0) { push(PlayerScreen(this, i, resume, media, 0)) }
+    /** An episode's show page, on its season, with the episode highlighted. */
+    fun openEpisode(e: Item) {
+        if (!e.isEpisode || e.grandId.isEmpty()) { open(e); return }
+        val s = Item(); s.id = e.grandId; s.type = "show"; s.title = e.grandTitle; s.thumb = e.grandThumb; s.art = e.grandArt
+        push(DetailScreen(this, s, e.parentId, wantEp = e.id))
+    }
+    /** Part-watched: ask whether to carry on or start again */
+    fun playAsk(i: Item, media: Int = 0) {
+        val s = top
+        if (i.viewOffset < 30000 || s == null) { play(i, true, media); return }
+        val t = if (i.isEpisode) "${i.grandTitle}\tS${i.parentIndex} · E${i.index}" else i.title
+        s.openMenu(t, listOf("Resume from ${Kit.clock(i.viewOffset)}", "Start from the beginning"), 0) { x -> play(i, x == 0, media) }
+    }
     fun trailer(i: Item) { push(PlayerScreen(this, i, false, 0, 0, null, true)) }
 
     /** Plays through a playlist or a whole show. */
@@ -179,14 +198,43 @@ class MainActivity : Activity() {
 
     /** Play button on any card: films and episodes start at once, shows continue where you were. */
     fun playAny(i: Item) {
-        if (i.playable) { play(i); return }
+        if (i.playable) { playAsk(i); return }
         if (i.isMusic) { top?.let { Music.load(it, Music.leaves(i)) }; return }
         if (i.isFolder) { photos("/library/metadata/${i.id}/allLeaves?${Plex.MEDIA}", "", true); return }
         if (!i.isShow) { open(i); return }
         Plex.load(Plex.full(i.id), { open(i) }) { p ->
             val ep = p.items.firstOrNull()?.onDeck
-            if (ep != null) play(ep) else open(i)
+            if (ep != null) playAsk(ep) else open(i)
         }
+    }
+
+    /** A remote key press from somewhere else (mouse clicks, the scroll wheel): down then up, through the usual path. */
+    fun press(code: Int) {
+        val t = android.os.SystemClock.uptimeMillis()
+        dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
+        dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0))
+    }
+
+    // Mouse and touch: a quick click picks what's under it; the wheel moves like the arrow keys.
+    private var downAt = 0L; private var downX = 0f; private var downY = 0f
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val t = top ?: return super.dispatchTouchEvent(ev)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downAt = ev.eventTime; downX = ev.x; downY = ev.y }
+            MotionEvent.ACTION_UP -> if (ev.eventTime - downAt < 700 && kotlin.math.abs(ev.x - downX) < 40 && kotlin.math.abs(ev.y - downY) < 40) t.click(ev.x, ev.y)
+        }
+        return true
+    }
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_SCROLL) {
+            val v = ev.getAxisValue(MotionEvent.AXIS_VSCROLL); val h = ev.getAxisValue(MotionEvent.AXIS_HSCROLL)
+            when {
+                v > 0 -> press(KeyEvent.KEYCODE_DPAD_UP); v < 0 -> press(KeyEvent.KEYCODE_DPAD_DOWN)
+                h > 0 -> press(KeyEvent.KEYCODE_DPAD_RIGHT); h < 0 -> press(KeyEvent.KEYCODE_DPAD_LEFT)
+            }
+            return true
+        }
+        return super.dispatchGenericMotionEvent(ev)
     }
 
     override fun dispatchKeyEvent(ev: KeyEvent): Boolean {
