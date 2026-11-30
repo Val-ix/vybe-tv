@@ -23,11 +23,12 @@ class MainActivity : Activity() {
         super.onCreate(b)
         frame = FrameLayout(this)
         setContentView(frame)
+        if (Opt.background == 2) window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
         Music.act = this
         Img.onReady = { top?.invalidate() }
         main = MainScreen(this)
         push(main)
-        if (Plex.base.isNotEmpty()) Find.upgrade { main.restart() }
+        if (Plex.base.isNotEmpty()) { Find.upgrade { main.restart() }; Conn.refresh(); Companion.start(this) }
         if (Plex.base.isEmpty()) push(SetupScreen(this))
         else if (intent?.data == null) Who.atOpen(this)
         link(intent)
@@ -40,16 +41,26 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); link(i) }
 
-    /** daiquiri://play/<id> or daiquiri://open/<id>, so Home Assistant or adb can start a title. */
+    /** vybe://play/<id> or vybe://open/<id>, so Home Assistant or adb can start a title. */
     private fun link(i: Intent?) {
         val u = i?.data ?: return
         i.data = null
         val id = u.lastPathSegment ?: return
-        if (u.scheme != "daiquiri" || !id.all { it.isDigit() }) return
+        if (u.scheme != "vybe" || !id.all { it.isDigit() }) return
         Plex.load(Plex.full(id)) { p ->
             val x = p.items.firstOrNull() ?: return@load
             while (stack.size > 1) pop()
             if (u.host == "play") playAny(x) else open(x)
+        }
+    }
+
+    /** Play a title chosen on a phone, from [offset] ms. */
+    fun playRemote(id: String, offset: Long) {
+        Plex.load(Plex.full(id)) { p ->
+            val x = p.items.firstOrNull() ?: return@load
+            while (stack.size > 1) pop()
+            x.viewOffset = offset
+            if (x.playable) play(x, offset > 0) else open(x)
         }
     }
 
@@ -289,10 +300,11 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        Lock.close()
         unregisterReceiver(door); Door.dismiss()
         // Leaving the app ends playback and frees its memory, so other apps stay quick too.
         if (top is PlayerScreen) pop()
-        Music.stop()
+        Music.stop(); Theme.stop()
         away = android.os.SystemClock.uptimeMillis()
     }
 

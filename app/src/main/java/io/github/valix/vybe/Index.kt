@@ -55,7 +55,7 @@ object Index {
             for (e in out) { o.writeUTF(e.item.id); o.writeUTF(e.item.type); o.writeUTF(e.item.title); o.writeInt(e.item.year); o.writeUTF(e.item.thumb); o.writeInt(e.item.childCount); o.writeUTF(e.item.parentTitle); o.writeUTF(e.norm) }
         }
         tmp.renameTo(file)
-        App.prefs.edit().putLong("indexAt", System.currentTimeMillis()).apply()
+        P.edit().putLong("indexAt", System.currentTimeMillis()).apply()
     }
 
     private fun read() {

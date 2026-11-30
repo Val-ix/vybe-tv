@@ -87,8 +87,12 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     }
 
     /** White with a black outline, or on a soft dark box (Settings, Subtitles on a dark box). */
-    private fun styleSubs() = subs.setStyle(if (Opt.subBox) CaptionStyleCompat(Color.WHITE, 0xB4000000.toInt(), Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_NONE, Color.BLACK, null)
-        else CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null))
+    private fun styleSubs() {
+        val fg = if (Opt.subColour == 1) 0xFFFFE066.toInt() else Color.WHITE
+        subs.setStyle(if (Opt.subBox) CaptionStyleCompat(fg, 0xB4000000.toInt(), Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_NONE, Color.BLACK, null)
+            else CaptionStyleCompat(fg, Color.TRANSPARENT, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null))
+        subs.setBottomPaddingFraction(floatArrayOf(0.08f, 0.15f, 0.24f)[Opt.subPos.coerceIn(0, 2)])
+    }
     private fun sizeSubs() = subs.setFixedTextSize(TypedValue.COMPLEX_UNIT_PX, floatArrayOf(42f, 52f, 64f)[Opt.subSize])
 
     /** Picture shape and quality last for as long as you stay with the same show or film. */
@@ -140,6 +144,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true).build()
         p.addListener(this)
+        Night.attach(p.audioSessionId)
         p.setVideoSurfaceView(surface)
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
         player = p
@@ -166,6 +171,27 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     }
 
     private fun dur(): Long { val d = player?.duration ?: 0; return if (d > 0) d else item.duration }
+
+    // ---- Control from a phone (Companion): what's playing, and the commands it can send.
+    val remoteId get() = item.id
+    val remoteMusic get() = false
+    fun remoteTime() = pos()
+    fun remoteDur() = dur()
+    val remotePlaying get() = player?.playWhenReady == true
+    fun remote(cmd: String, arg: Long = 0) {
+        if (dead) return
+        when (cmd) {
+            "pause" -> if (player?.playWhenReady == true) toggle()
+            "play" -> if (player?.playWhenReady == false) toggle()
+            "seek" -> { seek(arg.coerceIn(0, (dur() - 2000).coerceAtLeast(0))); peek() }
+            "fwd" -> { seek((pos() + 30000).coerceAtMost((dur() - 2000).coerceAtLeast(0))); peek() }
+            "back" -> { seek((pos() - 15000).coerceAtLeast(0)); peek() }
+            "next" -> goNext()
+            "prev" -> goPrev()
+            "stop" -> if (act.top === this) act.pop()
+        }
+        invalidate()
+    }
     private fun pos(): Long = player?.currentPosition ?: 0
 
     private fun begin(full: Item) {
@@ -173,7 +199,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         mediaIndex = mediaIndex.coerceIn(0, full.media.size - 1)
         part = full.media[mediaIndex].parts.firstOrNull()
         if (part == null) { message = "This title has no playable file"; invalidate(); return }
-        recall()
+        recall(); prefer()
         resumeAt = if (resume) full.viewOffset else 0L
         extSub = part!!.streams.firstOrNull { it.type == 3 && it.selected && it.external }
         val m = full.media[mediaIndex]
@@ -250,6 +276,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         if (!fallback(if (at > 0) at else resumeAt)) { message = if (trailer) "This trailer isn't available" else "Can't play this title (${error.errorCodeName})"; invalidate() }
     }
 
+    override fun onAudioSessionIdChanged(id: Int) { Night.attach(id) }
     override fun onVideoSizeChanged(v: VideoSize) { if (v.height > 0) aspect.setAspectRatio(v.width * v.pixelWidthHeightRatio / v.height) }
     override fun onCues(g: CueGroup) { subs.setCues(g.cues) }
     override fun onRenderedFirstFrame() {
@@ -335,8 +362,21 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         val old = App.prefs.getString(langKey, "")!!.split("|")
         val a = audio?.lang ?: old.getOrNull(0) ?: ""
         val st = if (subSet) (sub?.let { it.lang + (if (it.forced) "!" else "") } ?: "off") else old.getOrNull(1) ?: ""
-        App.prefs.edit().putString(langKey, "$a|$st").apply()
+        P.edit().putString(langKey, "$a|$st").apply()
     }
+    /** Each person's preferred sound and subtitle language (Settings → Customise), unless this show has its own remembered choice. */
+    private fun prefer() {
+        val pt = part ?: return
+        val mem = if (item.isEpisode && item.grandId.isNotEmpty()) App.prefs.getString(langKey, "")!!.split("|") else emptyList()
+        val al = Opt.audioLang; val sl = Opt.subLang
+        if (al.isNotEmpty() && mem.getOrNull(0).isNullOrEmpty()) pt.streams.firstOrNull { it.type == 2 && it.lang.startsWith(al) }?.let { m -> pt.streams.filter { it.type == 2 }.forEach { it.selected = it === m } }
+        if (sl.isNotEmpty() && mem.getOrNull(1).isNullOrEmpty()) {
+            val subs = pt.streams.filter { it.type == 3 }
+            if (sl == "off") subs.forEach { it.selected = false }
+            else subs.firstOrNull { it.lang.startsWith(sl) && !it.forced }?.let { m -> subs.forEach { it.selected = it === m } }
+        }
+    }
+
     private fun recall() {
         if (!item.isEpisode || item.grandId.isEmpty()) return
         val v = App.prefs.getString(langKey, "")!!.split("|"); val pt = part ?: return
@@ -390,7 +430,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             val m = item.markers.firstOrNull { it.type != "commercial" && t in it.start until (it.end - 1500) }
             if (m !== marker) {
                 marker = m; invalidate()
-                if (m != null && m.type == "intro" && Opt.autoSkip && skipped.add(m)) { seek(m.end); say("Intro skipped") }
+                if (m != null && m.type == "intro" && skipIntros() && skipped.add(m)) { seek(m.end); say("Intro skipped") }
                 if (m != null && m.type == "credits" && !m.final && Opt.autoCredits && skipped.add(m)) { seek(m.end); say("Credits skipped") }
                 if (m == null) countUntil = 0
             }
@@ -511,6 +551,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         dead = true
         App.ui.removeCallbacks(tick); App.ui.removeCallbacks(commit); App.ui.removeCallbacks(redraw); App.ui.removeCallbacks(giveUp)
         if (transcoding) Plex.fire("/video/:/transcode/universal/stop?session=$sid")
+        Night.release()
         player?.removeListener(this); player?.release(); player = null
         session?.release(); session = null
         act.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -525,7 +566,8 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
 
     private fun seekBy(dir: Int, ev: KeyEvent) {
         if (ev.repeatCount == 0) seekHeld = 0 else seekHeld++
-        val step = when { seekHeld > 45 -> 60000L; seekHeld > 18 -> 30000L; else -> 10000L }
+        val one = Opt.jump * 1000L
+        val step = when { seekHeld > 45 -> maxOf(60000L, one); seekHeld > 18 -> maxOf(30000L, one); else -> one }
         val base = if (seekTo >= 0) seekTo else pos()
         // Held key repeats come about 20 times a second: use one in three.
         if (ev.repeatCount == 0 || ev.repeatCount % 3 == 0) seekTo = (base + dir * step).coerceIn(0, (dur() - 2000).coerceAtLeast(0))
@@ -568,7 +610,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             KeyEvent.KEYCODE_MEDIA_REWIND -> seekBy(-1, ev).also { if (ev.repeatCount == 0 && seekTo >= 0) seekTo = (seekTo - 20000).coerceAtLeast(0) }
             KeyEvent.KEYCODE_DPAD_UP -> peek(6000)
             KeyEvent.KEYCODE_DPAD_DOWN -> if (ev.repeatCount == 0 && !trailer) { ctl = true; ctlRow = 1; ctlAt = 0; ctlWas = "Play"; peek(HOLD) } else peek()
-            KeyEvent.KEYCODE_MENU -> if (ev.repeatCount == 0) mainMenu()
+            KeyEvent.KEYCODE_MENU -> if (ev.repeatCount == 0) when (Opt.menuKey) { 1 -> if (part != null) subsMenu(stay) else mainMenu(); 2 -> if (part != null) audioMenu(stay) else mainMenu(); else -> mainMenu() }
             KeyEvent.KEYCODE_MEDIA_PLAY -> { if (message.isNotEmpty()) toggle() else player?.play() }
             KeyEvent.KEYCODE_MEDIA_PAUSE -> player?.pause()
             KeyEvent.KEYCODE_MEDIA_NEXT -> goNext()
@@ -602,11 +644,27 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             l.add("Picture  ›" to { pictureMenu() })
             if (item.isEpisode || item.roles.isNotEmpty()) l.add("Cast" to { openCast() })
             l.add("Sleep timer\t${Sleep.label()}  ›" to { sleepMenu() })
+            l.add("Speed\t${speedName(speed)}  ›" to { speedMenu() })
+            if (item.isEpisode) l.add("Skip intros for this show\t${listOf("Setting", "Always", "Never")[Opt.perShowSkip(item.grandId)]}  ›" to { skipShowMenu() })
             l.add("Start again" to { seek(0); peek(); Unit })
             l.add("Mark as seen" to { ctl = false; seen(); act.pop(); act.top?.say("Marked as seen") })
         } else l.add("Start again" to { seek(0); Unit })
         menuNames = l.map { it.first }
         openMenu(titleText, menuNames, at, stay) { l[it].second() }
+    }
+    /** Skip intros: this show's own choice (More → Skip intros for this show), else the setting. */
+    private fun skipIntros(): Boolean = when (Opt.perShowSkip(item.grandId.ifEmpty { item.id })) { 1 -> true; 2 -> false; else -> Opt.autoSkip }
+    private fun skipShowMenu() {
+        val id = item.grandId.ifEmpty { item.id }; val now = Opt.perShowSkip(id)
+        val l = listOf("Use the setting (${if (Opt.autoSkip) "skip" else "don't skip"})", "Always skip", "Never skip")
+        openMenu("Skip intros for this show", l, now, toMain("Skip intros"), now) { k -> P.edit().putInt("skip@$id", k).apply(); say(l[k]); stay() }
+    }
+    private var speed = 1f
+    private val SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+    private fun speedName(s: Float) = if (s == 1f) "Normal" else (if (s % 1f == 0f) "${s.toInt()}" else "$s".trimEnd('0')) + "×"
+    private fun speedMenu() {
+        val at = SPEEDS.indexOf(speed).coerceAtLeast(0)
+        openMenu("Speed", SPEEDS.map { speedName(it) }, at, toMain("Speed"), at) { k -> speed = SPEEDS[k]; player?.setPlaybackSpeed(speed); say("Speed: ${speedName(speed)}"); stay() }
     }
     private var menuNames: List<String> = emptyList()
     private fun idx(n: String) = menuNames.indexOfFirst { it.startsWith(n) }.coerceAtLeast(0)
@@ -737,16 +795,17 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     private fun buttons(): List<Btn> {
         val side = ArrayList<Btn>(); val mid = ArrayList<Btn>()
         val run = item.isEpisode || queue != null
-        if (part != null) { side.add(Btn("Subs", "Subs", "Subtitles") { subsMenu(stay) }); side.add(Btn("Audio", "Audio", "Sound") { audioMenu(stay) }) }
+        val off = Opt.hiddenBtns
+        if (part != null) { if ("Subs" !in off) side.add(Btn("Subs", "Subs", "Subtitles") { subsMenu(stay) }); if ("Audio" !in off) side.add(Btn("Audio", "Audio", "Sound") { audioMenu(stay) }) }
         side.add(Btn("Menu", "Menu", "More") { mainMenu() })
         when (button()) {
             1 -> side.add(Btn("Skip", "Skip", if (marker?.type == "credits") "Skip credits" else "Skip intro") { ctl = false; showUntil = 0; marker?.let { seek(it.end) }; marker = null })
             2 -> side.add(Btn("Skip", "Skip", "Skip credits") { ctl = false; skipCredits() })
         }
-        if (run) mid.add(Btn("Prev", "Prev", "Previous") { ctl = false; goPrev() })
+        if (run && "Prev" !in off) mid.add(Btn("Prev", "Prev", "Previous") { ctl = false; goPrev() })
         val on = player?.playWhenReady == true
         mid.add(Btn("Play", if (on) "Pause" else "Play", if (on) "Pause" else "Play") { toggle() })
-        if (run) mid.add(Btn("Next", "Next", "Next") { ctl = false; goNext() })
+        if (run && "Next" !in off) mid.add(Btn("Next", "Next", "Next") { ctl = false; goNext() })
         side.forEachIndexed { i, o -> o.x = Kit.M + 34 + i * 110f }
         mid.forEachIndexed { i, o -> o.x = 960f + (i - (mid.size - 1) / 2f) * 130f }
         return side + mid
@@ -765,9 +824,18 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     private fun subSettings(back: () -> Unit) {
         val sizes = listOf("Small", "Medium", "Large"); val on = part?.streams?.any { it.type == 3 && it.selected } == true
         val l = ArrayList<Pair<String, () -> Unit>>()
-        l.add("Size\t${sizes[Opt.subSize]}  ›" to { openMenu("Subtitle size", sizes, Opt.subSize, { subSettings(back) }, Opt.subSize) { App.prefs.edit().putInt("subSize", it).apply(); sizeSubs(); stay() } })
+        l.add("Size\t${sizes[Opt.subSize]}  ›" to { openMenu("Subtitle size", sizes, Opt.subSize, { subSettings(back) }, Opt.subSize) { P.edit().putInt("subSize", it).apply(); sizeSubs(); stay() } })
         if (!transcoding && on) l.add("Timing\t${Shift.label(subShift)}" to { ctl = false; adjust = 2 })
         openMenu("Size and timing", l.map { it.first }, 0, { subsMenu(back) }) { l[it].second() }
+    }
+
+    /** Night mode / Clearer voices: switching one on restarts at the same spot so Dolby sound is decoded and can be shaped. */
+    private fun soundFx(key: String, on: Boolean) {
+        val was = Night.wanted
+        P.edit().putBoolean(key, on).apply()
+        if (!was && Night.wanted && !transcoding && player != null) { val at = pos(); start(at) }
+        Night.apply()
+        say(when (key) { "night" -> if (on) "Night mode on" else "Night mode off"; else -> if (on) "Clearer voices on" else "Clearer voices off" })
     }
 
     private fun audioMenu(back: () -> Unit) {
@@ -775,6 +843,9 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         val l = ArrayList<Pair<String, () -> Unit>>()
         for (s in au) l.add(s.display to { chooseAudio(s); stay() })
         if (!transcoding) l.add("Sound delay\t${Shift.label(Opt.soundDelay)}" to { ctl = false; adjust = 1 })
+        fun onOff(b: Boolean) = if (b) "On" else "Off"
+        l.add("Night mode\t${onOff(Opt.night)}" to { soundFx("night", !Opt.night); audioMenu(back) })
+        l.add("Clearer voices\t${onOff(Opt.voices)}" to { soundFx("voices", !Opt.voices); audioMenu(back) })
         openMenu("Sound", l.map { it.first }, au.indexOfFirst { it.selected }, back, au.indexOfFirst { it.selected }) { l[it].second() }
     }
 
@@ -841,7 +912,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     private fun nudge(d: Int) {
         if (adjust == 1) {
             val v = (Opt.soundDelay + d * 25).coerceIn(-1000, 1000)
-            App.prefs.edit().putInt("soundDelay", v).apply(); Shift.audio = v * 1000L
+            P.edit().putInt("soundDelay", v).apply(); Shift.audio = v * 1000L
         } else { subShift = (subShift + d * 250).coerceIn(-60000, 60000); Shift.subs = subShift * 1000L }
         invalidate()
     }
@@ -904,13 +975,14 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         return false
     }
 
-    private fun saving(now: Long) = player?.playWhenReady == false && firstFrame && !menuOpen && message.isEmpty() && asking == null && adjust == 0 && !castOn && now - lastKey > SAVER
+    private val saverMs get() = Opt.saverMins * 60000L
+    private fun saving(now: Long) = Opt.saver != 2 && player?.playWhenReady == false && firstFrame && !menuOpen && message.isEmpty() && asking == null && adjust == 0 && !castOn && now - lastKey > saverMs
 
     /** The backdrop drifting slowly, with the clock and title moving round the screen each minute, so nothing is burnt in. */
     private fun drawSaver(c: Canvas, now: Long) {
         c.drawColor(Color.BLACK)
         val path = item.art.ifEmpty { item.grandArt }
-        val p = if (path.isEmpty()) null else Img.get(Img.key(path, 1920, 1080))
+        val p = if (path.isEmpty() || Opt.saver == 1) null else Img.get(Img.key(path, 1920, 1080))
         if (p != null) {
             val a = (now % 90000) / 90000f * 6.2832f
             val sc = 1.08f + .04f * kotlin.math.sin(a)
@@ -935,7 +1007,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         App.ui.removeCallbacks(saverTick)
         if (saving(now)) { if (subs.visibility != View.INVISIBLE) subs.visibility = View.INVISIBLE; drawSaver(c, now); return false }
         if (subs.visibility != View.VISIBLE) subs.visibility = View.VISIBLE
-        if (player?.playWhenReady == false) App.ui.postDelayed(saverTick, (SAVER - (now - lastKey)).coerceAtLeast(0) + 100)
+        if (player?.playWhenReady == false) App.ui.postDelayed(saverTick, (saverMs - (now - lastKey)).coerceAtLeast(0) + 100)
         if (message.isNotEmpty()) {
             val w = Kit.body.measureText(message) + 100
             Kit.round(c, (1920 - w) / 2, 480f, w, 100f, 24f, Kit.SURF); c.drawText(message, (1920 - w) / 2 + 50, 541f, Kit.body)
@@ -1031,7 +1103,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             val by = y + 72
             l.forEachIndexed { i, o ->
                 val on = ctlRow == 1 && i == ctlAt
-                CanvasScreen.hit(c, o.x - 44, by - 44, 88f, 88f) { ctlRow = 1; ctlAt = i; peek(HOLD) }
+                CanvasScreen.hit(c, o.x - 44, by - 44, 88f, 88f) { ctlRow = 1; ctlAt = i; ctlWas = o.id; peek(HOLD) }
                 if (on) { Kit.fill.color = Kit.LIME; c.drawCircle(o.x, by, 34f, Kit.fill); c.drawText(o.name, o.x - Kit.small.measureText(o.name) / 2, by + 64, Kit.small) }
                 Icons.draw(c, o.icon, o.x, by, if (on) Kit.INK else Kit.TEXT, if (o.id == "Play") 1.1f else .95f)
             }

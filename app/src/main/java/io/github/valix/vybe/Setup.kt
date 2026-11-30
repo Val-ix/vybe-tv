@@ -86,7 +86,7 @@ object Find {
     /** Uses the first address of [r] that answers (Plex's own list, secure addresses first); false if none do. */
     fun connect(r: Res, acct: String): Boolean {
         for (u in r.uris) if (open(u, r.token) == 200) {
-            Plex.saveServer(u); Plex.saveToken(r.token); Profile.signedIn(acct); return true
+            Plex.saveServer(u); Plex.saveToken(r.token); Profile.signedIn(acct); Conn.remember(r.uris, r.name); return true
         }
         return false
     }

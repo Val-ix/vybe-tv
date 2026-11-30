@@ -37,15 +37,15 @@ object Pins {
     fun save(uuid: String, pin: String) {
         try {
             val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE, key())
-            App.prefs.edit().putString("pin_$uuid", Base64.encodeToString(c.iv + c.doFinal(pin.toByteArray()), Base64.NO_WRAP)).apply()
+            P.edit().putString("pin_$uuid", Base64.encodeToString(c.iv + c.doFinal(pin.toByteArray()), Base64.NO_WRAP)).apply()
         } catch (_: Exception) {}
     }
     fun get(uuid: String): String = try {
         val b = Base64.decode(App.prefs.getString("pin_$uuid", "")!!, Base64.NO_WRAP)
         if (b.size <= 12) "" else Cipher.getInstance("AES/GCM/NoPadding").run { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, 12)); String(doFinal(b, 12, b.size - 12)) }
     } catch (_: Exception) { "" }
-    fun forget(uuid: String) = App.prefs.edit().remove("pin_$uuid").apply()
-    fun forgetAll() = App.prefs.edit().apply { App.prefs.all.keys.filter { it.startsWith("pin_") }.forEach { remove(it) } }.apply()
+    fun forget(uuid: String) = P.edit().remove("pin_$uuid").apply()
+    fun forgetAll() = P.edit().apply { App.prefs.all.keys.filter { it.startsWith("pin_") }.forEach { remove(it) } }.apply()
 }
 
 /** Plex Home users: switching between them, PINs, and who the app opens as. */
@@ -63,8 +63,8 @@ object Who {
 
     /** "" carries on as the last person, "ask" shows Who's watching, otherwise a user's uuid. */
     var startAs: String
-        get() = App.prefs.getString("startAs", null) ?: if (App.prefs.getBoolean("askWho", false)) "ask" else ""
-        set(v) { App.prefs.edit().putString("startAs", v).apply() }
+        get() = App.prefs.getString("startAs", null) ?: if (P.getBoolean("askWho", false)) "ask" else ""
+        set(v) { P.edit().putString("startAs", v).apply() }
     fun startLabel(): String = when (val s = startAs) {
         "" -> "Carry on as the last person"; "ask" -> "Ask who's watching"
         else -> "Sign in as " + (users().firstOrNull { it.uuid == s }?.name ?: "someone")
@@ -88,6 +88,7 @@ object Who {
     /** Back on Home as [u], with any Who's watching or PIN screens closed. */
     fun arrived(act: MainActivity, u: User) {
         while (act.top is PinScreen || act.top is ProfilesScreen) act.pop()
+        Kit.accent(P.getInt("accent", 0))   // each person's own colour, when settings are kept per person
         act.main.restart(); act.main.say("Watching as ${u.name}")
     }
 
@@ -114,7 +115,7 @@ object Who {
         val acct = Profile.home; if (acct.isEmpty() || Profile.uuid.isNotEmpty()) return
         App.io.execute {
             val j = try { Tv.call("home/users", "GET", acct) } catch (_: Exception) { return@execute }
-            App.prefs.edit().putString("homeUsers", j).apply()
+            P.edit().putString("homeUsers", j).apply()
             val us = users(j)
             if (us.size > 1 || us.any { it.locked }) App.ui.post { if (Profile.uuid.isEmpty() && act.top !is ProfilesScreen && act.top !is PinScreen) act.push(ProfilesScreen(act, true)) }
         }

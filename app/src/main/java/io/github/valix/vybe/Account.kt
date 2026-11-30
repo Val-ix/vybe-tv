@@ -46,15 +46,15 @@ object Profile {
     /** The account of whoever is watching now. */
     val acct get() = App.prefs.getString("acct", "")!!.ifEmpty { home }
 
-    fun signedIn(t: String) = App.prefs.edit().putString("homeTok", t).apply()
+    fun signedIn(t: String) = P.edit().putString("homeTok", t).apply()
     /** Plex Home uuid of whoever is watching now ("" if nobody was picked). */
     val uuid get() = App.prefs.getString("profUuid", "")!!
     fun use(id: String, name: String, acct: String, server: String, uuid: String = "") {
-        App.prefs.edit().putString("profId", id).putString("profName", name).putString("acct", acct).putString("profUuid", uuid).apply()
+        P.edit().putString("profId", id).putString("profName", name).putString("acct", acct).putString("profUuid", uuid).apply()
         Plex.saveToken(server); Plex.clearCache(); Seerr.forget()
     }
     fun signOut() {
-        App.prefs.edit().remove("homeTok").remove("profId").remove("profName").remove("acct").remove("homeUsers").remove("profUuid").apply()
+        P.edit().remove("homeTok").remove("profId").remove("profName").remove("acct").remove("homeUsers").remove("profUuid").apply()
         Plex.saveToken(""); Plex.clearCache(); Seerr.forget()
     }
 }
@@ -158,7 +158,7 @@ class ProfilesScreen(a: MainActivity, private val must: Boolean = false) : Canva
         super.onShow()
         App.io.execute {
             try {
-                val j = Tv.call("home/users", "GET", Profile.home); App.prefs.edit().putString("homeUsers", j).apply()
+                val j = Tv.call("home/users", "GET", Profile.home); P.edit().putString("homeUsers", j).apply()
                 App.ui.post { if (!busy) { users = Who.users(j); sel = sel.coerceIn(0, (users.size - 1).coerceAtLeast(0)) }; if (users.isEmpty()) note = "This Plex account has no Home users yet. Add them at plex.tv under Plex Home."; invalidate() }
             }
             catch (e: Unauthorized) { App.ui.post { note = "Plex signed this stick out. Sign in again from Settings."; Profile.signedIn(""); invalidate() } }
@@ -304,7 +304,7 @@ object Seerr {
 /** Search results from Seerr, for things Plex doesn't have. */
 class RequestScreen(a: MainActivity, private val q: String) : CanvasScreen(a) {
     private var hits: List<Seerr.Hit> = emptyList(); private var sel = 0; private var f = 1f; private var note = "Searching…"
-    private val art = Backdrop(this); private val sy = Glide(); private val cols = 7; private val rowH = 455f
+    private val art = Backdrop(this); private val sy = Glide(); private val cols = Kit.COLS; private val rowH = Kit.PH + 110f
     private var started = false
 
     override fun onShow() { super.onShow(); if (!started || hits.isEmpty()) { started = true; load() } }

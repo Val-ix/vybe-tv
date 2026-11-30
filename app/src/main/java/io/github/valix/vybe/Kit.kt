@@ -16,11 +16,17 @@ import kotlin.math.exp
 object Kit {
     val BG = Color.parseColor("#0B1113"); val SURF = Color.parseColor("#182226"); val SURF2 = Color.parseColor("#243237")
     val TEXT = Color.parseColor("#F1F5F3"); val DIM = Color.parseColor("#93A3A5"); var LIME = Color.parseColor("#B8F04A"); private set; val INK = Color.parseColor("#10180A")
-    const val PW = 230; const val PH = 345; const val WW = 416; const val WH = 234
+    /** Poster size (Settings → Customise): small fits 8 across, normal 7, large 6. Needs a restart to change. */
+    private val PS = App.prefs.getInt("posterSize", 1).coerceIn(0, 2)
+    val PW = intArrayOf(196, 230, 270)[PS]; val PH = intArrayOf(294, 345, 405)[PS]; val WW = intArrayOf(354, 416, 488)[PS]; val WH = intArrayOf(199, 234, 275)[PS]
+    /** Posters across a library page. */
+    val COLS = intArrayOf(8, 7, 6)[PS]
     const val M = 72f
 
     private val med = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-    private fun tp(size: Float, color: Int, face: Typeface = Typeface.DEFAULT) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; this.color = color; typeface = face }
+    /** Text size (Settings → Customise): smaller, normal or larger. Needs a restart to change. */
+    private val TS = floatArrayOf(0.9f, 1f, 1.12f)[App.prefs.getInt("textSize", 1).coerceIn(0, 2)]
+    private fun tp(size: Float, color: Int, face: Typeface = Typeface.DEFAULT) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size * TS; this.color = color; typeface = face }
     // Sized for reading from the sofa on a 1080p/4K TV.
     val title = tp(54f, TEXT, med); val titleDim = tp(54f, DIM, med); val head = tp(31f, TEXT, med); val headOn = tp(31f, INK, med); val body = tp(24f, TEXT); val bodyDim = tp(24f, DIM)
     val label = tp(23f, TEXT); val small = tp(20f, DIM); val tab = tp(26f, DIM, med); val tabOn = tp(26f, TEXT, med); val btn = tp(25f, TEXT, med); val btnOn = tp(25f, INK, med)
@@ -70,18 +76,18 @@ object Kit {
             round(c, 10f, fh - 46, 46f, 36f, 8f, 0xC0000000.toInt())
             fill.color = LIME; c.drawRoundRect(19f, fh - 38, 33f, fh - 28, 3f, 3f, fill); c.drawRoundRect(19f, fh - 34, 47f, fh - 17, 3f, 3f, fill)
         } else if (i.isPhotoClip) { round(c, 10f, fh - 46, 46f, 36f, 8f, 0xC0000000.toInt()); c.drawText("▶", 22f, fh - 20, meta) }
-        if (i.progress > 0f) {
+        if (i.progress > 0f && Opt.bProgress) {
             fill.color = 0xB0000000.toInt(); c.drawRoundRect(10f, fh - 18, fw - 10, fh - 10, 4f, 4f, fill)
             fill.color = LIME; c.drawRoundRect(10f, fh - 18, 10 + (fw - 20) * i.progress, fh - 10, 4f, 4f, fill)
         }
-        if (i.watched) {
+        if (i.watched && Opt.bWatched) {
             fill.color = LIME; c.drawCircle(fw - 24, 24f, 15f, fill)
             c.drawLine(fw - 31, 24f, fw - 26, 30f, tick); c.drawLine(fw - 26, 30f, fw - 17, 18f, tick)
-        } else if (i.unwatchedLeaves > 0) {
+        } else if (i.unwatchedLeaves > 0 && Opt.bCount) {
             val t = i.unwatchedLeaves.toString(); val tw = badge.measureText(t)
             fill.color = LIME; c.drawRoundRect(fw - tw - 28, 8f, fw - 8, 40f, 8f, 8f, fill); c.drawText(t, fw - tw - 18, 32f, badge)
         }
-        if (i.isNew) { val t = "NEW"; val tw = badge.measureText(t); fill.color = LIME; c.drawRoundRect(8f, 8f, tw + 28, 40f, 8f, 8f, fill); c.drawText(t, 18f, 32f, badge) }
+        if (i.isNew && Opt.bNew) { val t = "NEW"; val tw = badge.measureText(t); fill.color = LIME; c.drawRoundRect(8f, 8f, tw + 28, 40f, 8f, 8f, fill); c.drawText(t, 18f, 32f, badge) }
         if (f > 0f) { ring.alpha = (f * 255).toInt(); c.drawRoundRect(-5f, -5f, fw + 5, fh + 5, r + 4, r + 4, ring) }
         c.restore()
         // labels
@@ -106,7 +112,7 @@ object Kit {
         return if (Opt.clock12) String.format("%d:%02d%s", if (h % 12 == 0) 12 else h % 12, m, if (h < 12) "am" else "pm") else String.format("%02d:%02d", h, m)
     }
     fun hmIn(ms: Long): String { val c = java.util.Calendar.getInstance(); c.timeInMillis += ms; return hm(c) }
-    fun hasScores(i: Item) = i.critic > 0f && i.criticImg.contains("://") || i.audience > 0f && i.audienceImg.contains("://")
+    fun hasScores(i: Item) = Opt.scores && (i.critic > 0f && i.criticImg.contains("://") || i.audience > 0f && i.audienceImg.contains("://"))
     private val badgeTxt = tp(21f, INK, Typeface.create("sans-serif-black", Typeface.BOLD))
     private val scoreTxt = tp(24f, TEXT, med)
     /** IMDb, Rotten Tomatoes (critics and audience) and TMDB as small badges with their scores, left to right from x. Returns the width used. */
@@ -183,7 +189,7 @@ class Glide(var v: Float = 0f) {
 }
 
 /** A row of cards with its own scroll and focus animation. */
-class Strip(val title: String, val wide: Boolean, private val x0: Float = Kit.M) {
+class Strip(val title: String, var wide: Boolean, private val x0: Float = Kit.M) {
     var items: List<Item> = emptyList()
     var sel = 0; private var prev = -1; private var f = 1f
     private val sx = Glide()
@@ -241,6 +247,7 @@ class Backdrop(private val screen: CanvasScreen) {
         if (key.isNotEmpty() && Img.peek(key) == null) App.ui.postDelayed(load, wait)
     }
     fun draw(c: Canvas, dt: Float): Boolean {
+        if (Opt.background != 0) return false
         val p = if (want.isEmpty()) null else Img.peek(want)
         if (p !== cur && (p != null || Img.failed(want))) { old = cur; cur = p; a = 0f }
         if (a < 1f) a = (a + dt * 4.5f).coerceAtMost(1f) else old = null

@@ -273,6 +273,10 @@ class NowPlayingScreen(a: MainActivity) : CanvasScreen(a) {
         c.drawText("${Music.at + 1} of ${Music.q.size}", Kit.M, 800f, Kit.small)
         c.drawText("Left and Right: previous, next      OK: pause", Kit.M, 846f, Kit.small)
         c.drawText("☰  shuffle, repeat, sleep timer", Kit.M, 886f, Kit.small)
+        // Song words, when the server has them and the queue isn't being browsed.
+        val cur = Music.q.getOrNull(Music.at)
+        if (Opt.lyrics && cur != null) Lyrics.load(cur.id) { invalidate() }
+        if (Opt.lyrics && cur != null && Lyrics.forId == cur.id && Lyrics.lines.isNotEmpty() && now - moved > 8000) { words(c); return busy }
         c.save(); c.clipRect(680f, 490f, 1920f, 1080f)
         val a = (sy.v / RH).toInt().coerceAtLeast(0)
         for (k in a..minOf(a + 10, Music.q.size - 1)) {
@@ -285,6 +289,27 @@ class NowPlayingScreen(a: MainActivity) : CanvasScreen(a) {
         }
         c.restore()
         return busy
+    }
+
+    private val wordOn by lazy { android.text.TextPaint(Kit.head).apply { color = Kit.LIME } }
+    /** The words: the line being sung in the highlight colour with a few either side, or the whole text drifting with the song. */
+    private fun words(c: Canvas) {
+        val l = Lyrics.lines
+        c.save(); c.clipRect(680f, 480f, 1920f, 1080f)
+        if (Lyrics.synced) {
+            val k = l.indexOfLast { it.at <= Music.pos }.coerceAtLeast(0)
+            for (j in -3..5) {
+                val ln = l.getOrNull(k + j) ?: continue
+                val p = if (j == 0) wordOn else if (j < 0) Kit.small else Kit.bodyDim
+                c.drawText(Kit.cut(ln.text, p, 1140f), 700f, 700f + j * 62f, p)
+            }
+        } else {
+            val d = Music.dur.coerceAtLeast(1)
+            val first = ((Music.pos.toFloat() / d) * (l.size - 8).coerceAtLeast(0)).toInt()
+            for (j in 0 until 9) { val ln = l.getOrNull(first + j) ?: break; c.drawText(Kit.cut(ln.text, Kit.body, 1140f), 700f, 530f + j * 56f, Kit.body) }
+        }
+        c.restore()
+        c.drawText("Up or Down shows the queue", 700f, 1050f, Kit.small)
     }
 
     private fun pic(c: Canvas, key: String, x: Float, y: Float, s: Float) {

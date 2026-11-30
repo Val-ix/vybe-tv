@@ -24,12 +24,12 @@ class LibPlan {
     var order = read("Order"); val hidden = read("Hidden").toMutableSet()
     /** Libraries new to Plex go at the end. */
     fun sort(l: List<Item>) = l.sortedBy { x -> order.indexOf(x.key).let { if (it < 0) Int.MAX_VALUE else it } }
-    fun save() = App.prefs.edit().putString(k + "Order", order.joinToString(",")).putString(k + "Hidden", hidden.joinToString(",")).apply()
+    fun save() = P.edit().putString(k + "Order", order.joinToString(",")).putString(k + "Hidden", hidden.joinToString(",")).apply()
 }
 
 class MainScreen(a: MainActivity) : CanvasScreen(a) {
     var sections: List<Item> = emptyList()
-    private class Tab(val name: String, val gap: Boolean, val lib: Item? = null, val press: (() -> Unit)? = null, val icon: String = "", val label: String = "", val make: () -> Body) { var body: Body? = null }
+    private class Tab(val name: String, val gap: Boolean, val lib: Item? = null, val press: (() -> Unit)? = null, val icon: String = "", val label: String = "", val pin: String = "", val make: () -> Body) { var body: Body? = null }
     private var tabs: List<Tab> = emptyList()
     private var music = false
     private var plan = LibPlan(); private var moving = false
@@ -62,16 +62,32 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
 
     fun restart() { sections = emptyList(); build(emptyList()); load() }
 
+    private val retry: Runnable = Runnable { if (error.isNotEmpty() && Plex.base.isNotEmpty()) { if (act.top === this) load() else App.ui.postDelayed(retry, 10000) } }
     private fun onError(e: Exception) {
         if (e is Unauthorized) { act.push(SignInScreen(act)); return }
-        error = "Can't reach Plex at ${Plex.base}. Press Play to try again, or OK to look for your server."
+        error = "Can't reach your Plex server just now. It may be restarting, so Vybe will keep trying.   OK: look for it   Play: try now"
         invalidate()
+        App.ui.removeCallbacks(retry); App.ui.postDelayed(retry, 10000)
     }
 
     private fun build(n: List<Item>) {
         plan = LibPlan(); tabs = emptyList(); lay(n)
         cur = H; hover = H; open = false; moving = false; slide.jump(0f)
+        if (n.isNotEmpty() && !started) { started = true; startAt() }
     }
+    private var started = false
+    /** Settings → Customise → Start page: Home, where you left off, or a library. */
+    private fun startAt() {
+        val want = Opt.startPage
+        val i = when (want) {
+            "home" -> -1
+            "last" -> P.getString("lastTab", "").let { n -> tabs.indexOfFirst { it.press == null && (it.lib?.key ?: it.name) == n } }
+            else -> tabs.indexOfFirst { it.lib?.key == want }
+        }
+        if (i > 0) { cur = i; hover = i }
+    }
+    /** The side menu again, after something was pinned or unpinned. */
+    fun repin() { lay(sections); invalidate() }
 
     /** Lays the menu out again, keeping the pages already open. */
     private fun lay(n: List<Item>) {
@@ -88,6 +104,7 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
             val ic = when (x.type) { "show" -> "Tv"; "artist" -> "Music"; "photo" -> "Photo"; else -> "Film" }
             l.add(Tab(x.title, i == 0, x, null, ic, if (i == 0) "LIBRARIES" else "") { GridBody(this, x.title, x, "") })
         }
+        Pinned.list().forEachIndexed { i, p -> l.add(Tab(p.title, i == 0, null, null, "List", if (i == 0) "PINNED" else "", p.id) { GridBody(this, p.title, null, p.path) }) }
         if (n.isNotEmpty()) l.add(Tab("Playlists", true, icon = "List") { GridBody(this, "Playlists", null, Plex.PLAYLISTS) })
         l.add(Tab("Settings", n.isEmpty(), icon = "Gear") { SettingsBody(this) })
         fun same(a: Tab, b: Tab) = a.name == b.name && a.lib?.key == b.lib?.key
@@ -144,7 +161,16 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
     private fun pop() { if (music != Music.on) lay(sections); open = true; top = -1; moving = false; hover = cur; slide.to = 1f; follow(); invalidate() }
     private fun shut() { open = false; moving = false; slide.to = 0f; invalidate() }
     private fun follow() { my.to = (ty(hover) - 700f).coerceIn(0f, (ty(tabs.size - 1) + IH + 130 - 1080f).coerceAtLeast(0f)) }
-    private fun go(i: Int) { tabs[i].press?.let { shut(); it(); return }; val was = cur; cur = i; shut(); if (was != i) body?.show(); body?.enter() }
+    private fun go(i: Int) {
+        if (tabs[i].name == "Settings" && Lock.on) { Lock.check(act) { goNow(i) }; return }
+        if (tabs[i].icon == "Avatar" && Lock.on && Lock.switchToo) { Lock.check(act) { goNow(i) }; return }
+        goNow(i)
+    }
+    private fun goNow(i: Int) {
+        tabs[i].press?.let { shut(); it(); return }
+        val was = cur; cur = i; shut(); if (was != i) body?.show(); body?.enter()
+        P.edit().putString("lastTab", tabs[i].lib?.key ?: tabs[i].name).apply()
+    }
 
     private fun s0() = clickAreas.size
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
@@ -200,7 +226,7 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
                 c.drawText(name, Kit.M + 54, y + 41, if (on) Kit.btnOn else if (here) Kit.tabOn else Kit.tab)
             }
             c.restore()
-            val tip = if (moving) "Up and Down move it, OK when done" else if (tabs[hover].lib != null) "☰  Move or hide" else ""
+            val tip = if (moving) "Up and Down move it, OK when done" else if (tabs[hover].lib != null) "☰  Move or hide" else if (tabs[hover].pin.isNotEmpty()) "☰  Unpin" else ""
             if (tip.isNotEmpty()) c.drawText(tip, Kit.M - 4, 1036f, Kit.small)
             c.restore()
         }
@@ -225,7 +251,7 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
                 KeyEvent.KEYCODE_DPAD_UP -> if (hover > 0) hover--
                 KeyEvent.KEYCODE_DPAD_DOWN -> if (hover < tabs.size - 1) hover++
                 KeyEvent.KEYCODE_DPAD_RIGHT -> if (ev.repeatCount == 0) go(hover)
-                KeyEvent.KEYCODE_MENU -> if (ev.repeatCount == 0) libMenu()
+                KeyEvent.KEYCODE_MENU -> if (ev.repeatCount == 0) { val t = tabs.getOrNull(hover); if (t != null && t.pin.isNotEmpty()) openMenu(t.name, listOf("Unpin from the side menu"), 0) { Pinned.remove(t.pin); repin(); hover = hover.coerceAtMost(tabs.size - 1); say("Unpinned") } else libMenu() }
                 KeyEvent.KEYCODE_DPAD_LEFT -> {}
                 else -> if (isOk(code)) { if (ev.repeatCount == 0) go(hover) } else return false
             }
@@ -273,7 +299,7 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
 class GridBody(s: CanvasScreen, private val title: String, private val section: Item?, private val fixed: String, private val topY: Float = 110f, private val list: String = "", m: Int = 0, private val photo: String = "") : Body(s) {
     /** 0 films and shows, 1 music, 2 pictures */
     private val mode = when (section?.type) { "artist" -> 1; "photo" -> 2; null -> m; else -> 0 }
-    private val cols = 7; private val rowH = if (mode == 0) 455f else 340f; private val pageSize = 70
+    private val cols = Kit.COLS; private val rowH = if (mode == 0) Kit.PH + 110f else Kit.PW + 110f; private val pageSize = 70
     private var items = arrayOfNulls<Item>(0)
     private var loaded = false
     private val asked = HashSet<Int>()
@@ -282,7 +308,7 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
     private val sy = Glide()
     private var zone = 1                 // 0 chips, 1 grid, 2 letters
     private var chip = 0
-    private var sort = if (section == null) 0 else App.prefs.getInt("sort" + section.key, 0)
+    private var sort = if (section == null) 0 else P.getInt("sort" + section.key, 0)
     private var unseen = false
     private var genre: Item? = null; private var genres: List<Item> = emptyList()
     private var collections = false
@@ -478,13 +504,13 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
         if (mode == 2) {
             val x = section
             if (x == null) act.photos(list, "", true, chip == 1)
-            else if (chip == 0) s.openMenu("Sort", sorts.map { it.first }, sort) { sort = it; App.prefs.edit().putInt("sort" + x.key, it).apply(); reload() }
+            else if (chip == 0) s.openMenu("Sort", sorts.map { it.first }, sort) { sort = it; P.edit().putInt("sort" + x.key, it).apply(); reload() }
             else act.photos("/library/sections/${x.key}/search?type=13&sort=random&${Plex.MEDIA}", "", true)
             return
         }
         val x = section ?: return
         when (chip) {
-            0 -> s.openMenu("Show", sorts.map { it.first }, sort) { if ((it == 0) != (sort == 0)) genre = null; sort = it; App.prefs.edit().putInt("sort" + x.key, it).apply(); reload() }
+            0 -> s.openMenu("Show", sorts.map { it.first }, sort) { if ((it == 0) != (sort == 0)) genre = null; sort = it; P.edit().putInt("sort" + x.key, it).apply(); reload() }
             1 -> if (genre != null) { genre = null; reload() } else Plex.load("/library/sections/${x.key}/genre?type=${if (sort == 0) 8 else 9}", { s.say("Can't reach Plex") }) { p ->
                 if (p.items.isEmpty()) s.say("There aren't any") else s.openMenu("Genre", p.items.map { it.title }, 0) { genre = p.items[it]; reload() }
             }
@@ -516,7 +542,7 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
                 if (list.isNotEmpty()) { act.playList(list, shuffle = chip == 2, carryOn = chip == 0, s = s); return true }
                 if (collections) { collections = false; chip = 4; reload(); return true }
                 when (chip) {
-                    0 -> s.openMenu("Sort", sorts.map { it.first }, sort) { sort = it; App.prefs.edit().putInt("sort" + section!!.key, it).apply(); reload() }
+                    0 -> s.openMenu("Sort", sorts.map { it.first }, sort) { sort = it; P.edit().putInt("sort" + section!!.key, it).apply(); reload() }
                     1 -> { unseen = !unseen; reload() }
                     2 -> if (genre != null) { genre = null; reload() } else s.openMenu("Genre", genres.map { it.title }, 0) { genre = genres.getOrNull(it); reload() }
                     3 -> filterMenu()

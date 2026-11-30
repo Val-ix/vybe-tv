@@ -60,7 +60,7 @@ object Logs {
     fun newCrash(): Boolean {
         val c = crashes().firstOrNull() ?: return false
         if (App.prefs.getString("crashSeen", "") == c.name) return false
-        App.prefs.edit().putString("crashSeen", c.name).apply()
+        P.edit().putString("crashSeen", c.name).apply()
         return true
     }
 

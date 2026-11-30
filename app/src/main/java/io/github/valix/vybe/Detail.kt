@@ -11,6 +11,14 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
     private var buttons: List<Pair<String, () -> Unit>> = emptyList()
     private var zone = 0; private var btn = 0
     private var text: StaticLayout? = null; private var textFor: Any? = null
+    /** The whole description, open in a panel in the middle of the screen. */
+    private var reading: StaticLayout? = null; private var readTitle = ""; private val readY = Glide()
+    private val cutOff get() = text?.let { t -> t.lineCount > 0 && t.getEllipsisCount(t.lineCount - 1) > 0 } ?: false
+    private fun read(x: Item) {
+        if (x.summary.isEmpty()) return
+        readTitle = if (x.isEpisode) "S${x.parentIndex} · E${x.index}   ${x.title}" else x.grandTitle.ifEmpty { x.title }
+        reading = Kit.para(x.summary, Kit.body, 1240, 400); readY.jump(0f); invalidate()
+    }
     private var seasons: List<Item> = emptyList(); private var season = 0; private val seaX = Glide()
     private val eps = Strip("", true); private val epCache = HashMap<String, List<Item>>()
     private val cast = Strip("Cast", false)
@@ -21,8 +29,11 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
     private var pickedEp = false; private var media = 0
     private val seasonLoad = Runnable { loadSeason() }
 
+    override fun onHide() { super.onHide(); Theme.stop() }
+    override fun destroy() { super.destroy(); Theme.stop() }
     override fun onShow() {
         super.onShow()
+        if (it.isShow && it.theme.isNotEmpty()) Theme.play(it.theme)
         art.aim(it.artKey, 0)
         rebuild()
         load()
@@ -32,6 +43,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
         Plex.load(Plex.full(it.id), { e -> say(if (e is Unauthorized) "Sign-in needed" else "Can't reach Plex") }) { p ->
             val n = p.items.firstOrNull() ?: return@load
             full = n; it = n
+            if ((n.isShow || n.type == "season") && act.top === this) Theme.play(n.theme)
             if (n.isShow) n.onDeck?.let { d -> Plex.wakeId(d.id) } else Plex.wake(n)
             art.aim(n.artKey, 0)
             if (n.roles.isNotEmpty() && cast.items.isEmpty() && !n.isShow) cast.update(n.roles.take(20).map { r ->
@@ -115,6 +127,11 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
             }
         }
         trailer?.let { t -> b.add("Trailer" to { act.trailer(t) }) }
+        b.add((if (i.userRating > 0f) "Your rating  " + "★".repeat((i.userRating / 2).toInt().coerceIn(1, 5)) else "Rate") to {
+            val now = (i.userRating / 2).toInt().coerceIn(0, 5)
+            val l = listOf("No rating") + (1..5).map { "★".repeat(it) + "☆".repeat(5 - it) }
+            openMenu("Your rating\tSaved to Plex", l, now, null, now) { k -> Plex.rate(i.id, k); i.userRating = k * 2f; full?.userRating = k * 2f; rebuild(); say(if (k == 0) "Rating cleared" else "Rated " + "★".repeat(k)) }
+        })
         b.add((if (i.watched) "Mark not seen" else "Mark as seen") to {
             val w = !i.watched
             Plex.setWatched(i.id, w)
@@ -171,6 +188,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
         t == "Audio" -> "Audio"
         t == "Find subtitles" -> "Search"
         t.startsWith("Version") -> "List"
+        t == "Rate" || t.startsWith("Your rating") -> "Star"
         t == "Go to show" -> "Tv"
         t == "Another one" -> "Refresh"
         else -> "Menu"
@@ -222,7 +240,15 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
         }
         val src: Any = e ?: i
         if (textFor !== src) { textFor = src; text = Kit.para((e ?: i).summary, Kit.body, 1080, if (scored && genred) 3 else 4) }
-        text?.let { t -> c.save(); c.translate(Kit.M, y); t.draw(c); c.restore() }
+        text?.let { t ->
+            if (zone == -1) { Kit.round(c, Kit.M - 18, y - 10, 1116f, t.height + 20f, 14f, Kit.SURF2) }
+            c.save(); c.translate(Kit.M, y); t.draw(c); c.restore()
+            if (cutOff) {
+                val src2 = e ?: i
+                CanvasScreen.hit(c, Kit.M - 18, y - 10, 1116f, t.height + 20f, false) { read(src2) }
+                if (zone == -1) c.drawText("OK to read it all", Kit.M + 1100 - Kit.small.measureText("OK to read it all"), y + t.height + 34, Kit.small)
+            }
+        }
         var x = Kit.M - bx.v
         if (Opt.iconButtons) buttons.forEachIndexed { k, b -> val w = iconButton(c, k, b.first, x, zone == 0 && k == btn); CanvasScreen.hit(c, x, 430f, w, 84f) { zone = 0; btn = k }; x += w + 18 }
         else buttons.forEachIndexed { k, b -> val w = Kit.pill(c, b.first, x, 440f, zone == 0 && k == btn); CanvasScreen.hit(c, x, 440f, w, 64f) { zone = 0; btn = k }; x += w + 18 }
@@ -230,7 +256,21 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
         var sy = 548f
         strips.forEachIndexed { k, st -> st.onPick = { j -> zone = 2 + k; aimPage(); st.select(j) }; if (sy - py.v < 1080) busy = st.draw(c, sy, zone == 2 + k, dt, now, true) || busy; sy += st.height }
         c.restore()
+        reading?.let { r -> busy = readY.step(dt) || busy; drawReading(c, r) }
         return busy
+    }
+
+    private fun drawReading(c: Canvas, r: StaticLayout) {
+        Kit.fill.color = 0xD0000000.toInt(); c.drawRect(0f, 0f, 1920f, 1080f, Kit.fill)
+        CanvasScreen.hit(c, 0f, 0f, 1920f, 1080f, false) { reading = null }
+        val w = 1400f; val h = (r.height + 230f).coerceAtMost(940f); val x = (1920 - w) / 2; val y = (1080 - h) / 2
+        Kit.round(c, x, y, w, h, 24f, Kit.SURF)
+        c.drawText(Kit.cut(readTitle, Kit.head, w - 140), x + 80, y + 86, Kit.head)
+        val top = y + 120; val bottom = y + h - 70
+        c.save(); c.clipRect(x, top, x + w, bottom); c.translate(x + 80, top + 10 - readY.v); r.draw(c); c.restore()
+        val more = r.height > bottom - top - 10
+        val hint = if (more) "Up and Down to scroll      Back to close" else "Back or OK to close"
+        c.drawText(hint, x + w - 80 - Kit.small.measureText(hint), y + h - 30, Kit.small)
     }
 
     /** When it would finish if started now (from where you left off). */
@@ -248,21 +288,36 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
 
     override fun key(code: Int, ev: KeyEvent): Boolean {
         val ok = isOk(code)
+        reading?.let { r ->
+            val max = (r.height - 600f).coerceAtLeast(0f)
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_UP -> readY.to = (readY.to - 140f).coerceAtLeast(0f)
+                KeyEvent.KEYCODE_DPAD_DOWN -> readY.to = (readY.to + 140f).coerceAtMost(max)
+                else -> if (ok && ev.repeatCount == 0) reading = null
+            }
+            return true
+        }
         if (ok && ev.repeatCount > 0) return true
         if (isPlay(code) && ev.repeatCount == 0) { if (zone == 2 && it.isShow) eps.current?.let { e -> act.playAsk(e) } else if (zone > 1 && strips.getOrNull(zone - 2) === like) like.current?.let { e -> act.playAny(e) } else buttons.firstOrNull()?.second?.invoke(); return true }
         when (zone) {
+            -1 -> when (code) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> zone = 0
+                KeyEvent.KEYCODE_DPAD_UP -> if (it.isShow && seasons.size > 1) zone = 1
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {}
+                else -> if (ok) read(it) else return false
+            }
             0 -> when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> if (btn > 0) btn--
                 KeyEvent.KEYCODE_DPAD_RIGHT -> if (btn < buttons.size - 1) btn++
                 KeyEvent.KEYCODE_DPAD_DOWN -> if (strips.isNotEmpty()) { zone = 2; strips[0].refocus() }
-                KeyEvent.KEYCODE_DPAD_UP -> if (it.isShow && seasons.size > 1) zone = 1
+                KeyEvent.KEYCODE_DPAD_UP -> if (cutOff) zone = -1 else if (it.isShow && seasons.size > 1) zone = 1
                 else -> if (ok) buttons.getOrNull(btn)?.second?.invoke() else return false
             }
             1 -> when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> if (season > 0) { season--; seasonMoved() }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> if (season < seasons.size - 1) { season++; seasonMoved() }
                 KeyEvent.KEYCODE_DPAD_UP -> {}
-                KeyEvent.KEYCODE_DPAD_DOWN -> zone = 0
+                KeyEvent.KEYCODE_DPAD_DOWN -> zone = if (cutOff) -1 else 0
                 else -> if (ok) { if (eps.items.isNotEmpty()) { zone = 2; eps.refocus() } } else return false
             }
             else -> {
@@ -273,7 +328,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
                     KeyEvent.KEYCODE_DPAD_RIGHT -> { if (st === eps) pickedEp = true; st.move(1) }
                     KeyEvent.KEYCODE_DPAD_UP -> if (zone > 2) { zone--; strips[zone - 2].refocus() } else zone = 0
                     KeyEvent.KEYCODE_DPAD_DOWN -> if (zone - 1 < strips.size) { zone++; strips[zone - 2].refocus() }
-                    KeyEvent.KEYCODE_MENU -> if (ev.repeatCount == 0 && st !== cast) st.current?.let { e -> act.quick(this, e, null) { load() } }
+                    KeyEvent.KEYCODE_MENU -> if (ev.repeatCount == 0 && st !== cast) st.current?.let { e -> act.quick(this, e, null, if (e.summary.isNotEmpty()) listOf("Read the description" to { read(e) }) else emptyList()) { load() } }
                     else -> if (ok) st.current?.let { r ->
                         if (st === eps) act.playAsk(r) else if (st === like) act.open(r)
                         else act.push(GridScreen(act, r.title, "/library/people/${r.id}/media?${Plex.LITER}", photo = r.thumb))
@@ -291,6 +346,8 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
     override fun held(): Item? = strips.getOrNull(zone - 2)?.takeIf { it !== cast && it !== like }?.current?.also { if (zone == 2) pickedEp = true }
 
     override fun back(): Boolean {
+        if (reading != null) { reading = null; invalidate(); return true }
+        if (zone == -1) { zone = 0; invalidate(); return true }
         if (zone > 2) { zone = 2; strips.firstOrNull()?.refocus(); aimPage(); invalidate(); return true }
         val st = strips.firstOrNull()
         if (zone == 2 && st != null && st.sel > 6) { st.select(0); invalidate(); return true }

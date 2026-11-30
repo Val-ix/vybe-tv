@@ -23,7 +23,7 @@ object MyList {
     fun toggle(id: String): Boolean {
         val on = id !in ids
         val n = if (on) listOf(id) + ids else ids - id
-        App.prefs.edit().putString(key, n.take(100).joinToString(",")).apply()
+        P.edit().putString(key, n.take(100).joinToString(",")).apply()
         return on
     }
     val path get() = ids.let { if (it.isEmpty()) "" else "/library/metadata/${it.joinToString(",")}?${Plex.LITE}" }
@@ -83,6 +83,10 @@ class ShiftRenderers(c: android.content.Context) : DefaultRenderersFactory(c) {
                 val p = super.getCurrentPositionUs(sourceEnded)
                 return if (p == AudioSink.CURRENT_POSITION_NOT_SET) p else p + Shift.audio
             }
+            // Night mode and Clearer voices work on decoded sound, so Dolby/DTS is decoded on the stick while they're on.
+            private fun encoded(f: androidx.media3.common.Format) = f.sampleMimeType != null && f.sampleMimeType != androidx.media3.common.MimeTypes.AUDIO_RAW
+            override fun supportsFormat(format: androidx.media3.common.Format) = if ((Night.wanted || Opt.decodeAudio) && encoded(format)) false else super.supportsFormat(format)
+            override fun getFormatSupport(format: androidx.media3.common.Format) = if ((Night.wanted || Opt.decodeAudio) && encoded(format)) AudioSink.SINK_FORMAT_UNSUPPORTED else super.getFormatSupport(format)
         }
     }
 
@@ -107,7 +111,7 @@ object Door {
     fun dismiss() { until = 0; bmp = null; asked++ }
 
     fun ring(pic: String, redraw: () -> Unit) {
-        if (!App.prefs.getBoolean("door", true)) return
+        if (!P.getBoolean("door", true)) return
         if (pic.isEmpty()) { bmp = null; until = SystemClock.uptimeMillis() + 45000 }
         else if (!up) return // already closed by hand, or too long ago
         val me = ++asked

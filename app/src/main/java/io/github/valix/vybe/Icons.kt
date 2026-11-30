@@ -9,6 +9,10 @@ object Icons {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3.6f; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private fun tri(x0: Float, x1: Float, h: Float) = Path().apply { moveTo(x0, -h); lineTo(x1, 0f); lineTo(x0, h); close() }
+    private val star = Path().apply {
+        for (k in 0 until 10) { val r = if (k % 2 == 0) 15f else 6.5f; val a = Math.toRadians(-90.0 + k * 36.0); val x = (r * Math.cos(a)).toFloat(); val y = (r * Math.sin(a)).toFloat() + 1f; if (k == 0) moveTo(x, y) else lineTo(x, y) }
+        close()
+    }
     private val play = tri(-11f, 17f, 17f)
     private val next = tri(-14f, 9f, 14f)
     private val prev = tri(14f, -9f, 14f)
@@ -38,6 +42,7 @@ object Icons {
             "Gear" -> { for (k in 0 until 8) { c.save(); c.rotate(k * 45f); c.drawRoundRect(-4f, -20f, 4f, -12f, 1.5f, 1.5f, fill); c.restore() }; c.drawCircle(0f, 0f, 13f, line); c.drawCircle(0f, 0f, 4.5f, fill) }
             "Search" -> { c.drawCircle(-4f, -4f, 11f, line); c.drawLine(4f, 4f, 13f, 13f, line) }
             "Home" -> { c.drawPath(house, line) }
+            "Star" -> { c.drawPath(star, line) }
             "User" -> { c.drawCircle(0f, -7f, 7.5f, line); c.drawArc(-14f, 5f, 14f, 33f, 200f, 140f, false, line) }
             "Film" -> { c.drawRoundRect(-15f, -12f, 15f, 12f, 4f, 4f, line); c.drawLine(-15f, -4f, 15f, -4f, line); for (d in listOf(-8f, 0f, 8f)) c.drawLine(d - 2f, -12f, d + 2f, -4f, line) }
             "Tv" -> { c.drawRoundRect(-16f, -12f, 16f, 9f, 4f, 4f, line); c.drawLine(-7f, 15f, 7f, 15f, line) }

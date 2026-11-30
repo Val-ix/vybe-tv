@@ -51,12 +51,12 @@ object Update {
         if (!quiet) s.say("Checking for updates…")
         App.io.execute {
             val r = latest()
-            App.prefs.edit().putLong("updChecked", System.currentTimeMillis()).apply()
+            P.edit().putLong("updChecked", System.currentTimeMillis()).apply()
             App.ui.post {
                 when {
                     r == null -> if (!quiet) s.say("Can't reach the update page right now")
-                    !newer(r.version, BuildConfig.VERSION_NAME) || r.apk.isEmpty() -> { App.prefs.edit().putString("updSeen", "").apply(); if (!quiet) s.say("Vybe ${BuildConfig.VERSION_NAME} is the latest") }
-                    quiet -> { if (App.prefs.getString("updSeen", "") != r.version) { App.prefs.edit().putString("updSeen", r.version).apply(); s.say("Vybe ${r.version} is out: Settings, Check for updates") } }
+                    !newer(r.version, BuildConfig.VERSION_NAME) || r.apk.isEmpty() -> { P.edit().putString("updSeen", "").apply(); if (!quiet) s.say("Vybe ${BuildConfig.VERSION_NAME} is the latest") }
+                    quiet -> { if (App.prefs.getString("updSeen", "") != r.version) { P.edit().putString("updSeen", r.version).apply(); s.say("Vybe ${r.version} is out: Settings, Check for updates") } }
                     else -> s.openMenu("Vybe ${r.version} is out\tYou have ${BuildConfig.VERSION_NAME}", listOf("Install it now", "Not now"), 0) { k -> if (k == 0) install(s, r) }
                 }
             }

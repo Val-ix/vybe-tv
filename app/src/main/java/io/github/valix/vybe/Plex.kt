@@ -33,8 +33,8 @@ class Chapter { var start = 0L; var title = ""; var thumb = "" }
 class Role { var id = ""; var name = ""; var role = ""; var thumb = "" }
 
 class Item {
-    var id = ""; var key = ""; var type = ""; var title = ""; var summary = ""; var thumb = ""; var art = ""
-    var year = 0; var duration = 0L; var viewOffset = 0L; var viewCount = 0; var rating = 0f; var contentRating = ""
+    var id = ""; var key = ""; var type = ""; var title = ""; var summary = ""; var thumb = ""; var art = ""; var theme = ""
+    var year = 0; var duration = 0L; var viewOffset = 0L; var viewCount = 0; var rating = 0f; var contentRating = ""; var userRating = 0f
     var leafCount = 0; var viewedLeafCount = 0; var childCount = 0; var index = -1; var parentIndex = -1
     var parentId = ""; var grandId = ""; var grandTitle = ""; var parentTitle = ""; var grandThumb = ""; var parentThumb = ""; var grandArt = ""
     var agent = ""; var hidden = 0; var size = 0; var aired = ""; var sectionId = ""; var subtype = ""
@@ -124,12 +124,12 @@ object Plex {
     fun init() {
         base = App.prefs.getString("base", "")!!
         token = App.prefs.getString("token", "")!!
-        clientId = App.prefs.getString("cid", null) ?: UUID.randomUUID().toString().also { App.prefs.edit().putString("cid", it).apply() }
+        clientId = App.prefs.getString("cid", null) ?: UUID.randomUUID().toString().also { P.edit().putString("cid", it).apply() }
         dir = File(App.ctx.filesDir, "api").apply { mkdirs() }
     }
 
-    fun saveServer(b: String) { base = b.trim().trimEnd('/'); App.prefs.edit().putString("base", base).apply(); clearCache() }
-    fun saveToken(t: String) { token = t; App.prefs.edit().putString("token", t).apply() }
+    fun saveServer(b: String) { base = b.trim().trimEnd('/'); P.edit().putString("base", base).apply(); clearCache() }
+    fun saveToken(t: String) { token = t; P.edit().putString("token", t).apply() }
     fun clearCache() { dir.listFiles()?.forEach { it.delete() } }
 
     val headers: Map<String, String> get() = HashMap<String, String>().apply {
@@ -156,6 +156,17 @@ object Plex {
     }
 
     fun bytes(path: String, method: String = "GET", extra: Map<String, String>? = null): ByteArray {
+        val was = base
+        return try { bytesOnce(path, method, extra) } catch (e: IOException) {
+            if (path.startsWith("http") || was.isEmpty()) throw e
+            Conn.recover(was, e) ?: throw e
+            bytesOnce(path, method, extra)
+        }
+    }
+    /** Switch to another of the server's addresses, keeping the saved pages and pictures. */
+    fun useBase(b: String) { base = b.trim().trimEnd('/'); App.prefs.edit().putString("base", base).apply() }
+
+    private fun bytesOnce(path: String, method: String, extra: Map<String, String>?): ByteArray {
         val c = open(path, method)
         extra?.forEach { (k, v) -> c.setRequestProperty(k, v) }
         val t0 = android.os.SystemClock.uptimeMillis()
@@ -206,6 +217,8 @@ object Plex {
     fun setWatched(id: String, w: Boolean) =
         fire("/:/${if (w) "scrobble" else "unscrobble"}?key=$id&identifier=com.plexapp.plugins.library")
 
+    /** Your own rating, 0-5 stars (Plex keeps 0-10). 0 clears it. */
+    fun rate(id: String, stars: Int) = fire("/:/rate?key=$id&identifier=com.plexapp.plugins.library&rating=${if (stars <= 0) -1 else stars * 2}", "PUT")
     fun dropContinue(id: String) = fire("/actions/removeFromContinueWatching?ratingKey=$id", "PUT")
     /** Something not seen yet, at random. */
     fun random(x: Item) = "/library/sections/${x.key}/all?type=${if (x.type == "show") "2&unwatchedLeaves=1" else "1&unwatched=1"}&sort=random&$LITE"
@@ -272,10 +285,11 @@ object Plex {
         r.obj { n ->
             when (n) {
                 "ratingKey" -> i.id = r.str(); "key" -> i.key = r.str(); "type" -> i.type = r.str(); "title" -> i.title = r.str()
-                "summary" -> i.summary = r.str(); "thumb" -> i.thumb = r.str(); "art" -> i.art = r.str(); "year" -> i.year = r.int()
+                "summary" -> i.summary = r.str(); "theme" -> i.theme = r.str(); "thumb" -> i.thumb = r.str(); "art" -> i.art = r.str(); "year" -> i.year = r.int()
                 "duration" -> i.duration = r.long(); "viewOffset" -> i.viewOffset = r.long(); "viewCount" -> i.viewCount = r.int()
                 "audienceRating" -> { i.audience = r.str().toFloatOrNull() ?: 0f; i.rating = i.audience }
                 "rating" -> { val v = r.str().toFloatOrNull() ?: 0f; i.critic = v; if (i.rating == 0f) i.rating = v }
+                "userRating" -> i.userRating = r.str().toFloatOrNull() ?: 0f
                 "ratingImage" -> i.criticImg = r.str(); "audienceRatingImage" -> i.audienceImg = r.str(); "addedAt" -> i.addedAt = r.long()
                 "contentRating" -> i.contentRating = r.str(); "leafCount" -> i.leafCount = r.int(); "viewedLeafCount" -> i.viewedLeafCount = r.int()
                 "childCount" -> i.childCount = r.int(); "index" -> i.index = r.int(); "parentIndex" -> i.parentIndex = r.int()

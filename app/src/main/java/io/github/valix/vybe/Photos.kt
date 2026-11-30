@@ -102,7 +102,7 @@ class PhotoScreen(a: MainActivity, private val path: String, private val from: S
         l.add("Mix up the order" to { val c = items.getOrNull(at); items = items.shuffled(); at = items.indexOf(c).coerceAtLeast(0); say("Mixed up") })
         l.add("Seconds for each picture: ${Opt.slideSecs}" to {
             val o = listOf(4, 6, 10, 15, 30)
-            openMenu("Seconds for each picture", o.map { "$it" }, o.indexOf(Opt.slideSecs)) { App.prefs.edit().putInt("slideSecs", o[it]).apply(); later() }
+            openMenu("Seconds for each picture", o.map { "$it" }, o.indexOf(Opt.slideSecs)) { P.edit().putInt("slideSecs", o[it]).apply(); later() }
         })
         if (Music.on) l.add("Now playing" to { act.push(NowPlayingScreen(act)) })
         openMenu("Pictures", l.map { it.first }, 0) { l[it].second() }

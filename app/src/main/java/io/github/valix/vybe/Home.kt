@@ -11,17 +11,21 @@ import org.json.JSONObject
 class RowPlan {
     private val key = "rows" + Profile.suffix
     var order = ArrayList<String>(); val hidden = HashSet<String>(); val custom = LinkedHashMap<String, Pair<String, String>>()
+    /** Rows switched between posters and wide pictures (true = wide). */
+    val looks = HashMap<String, Boolean>()
     init {
         try {
             val j = JSONObject(App.prefs.getString(key, "{}")!!)
             j.optJSONArray("order")?.let { a -> for (i in 0 until a.length()) order.add(a.getString(i)) }
             j.optJSONArray("hidden")?.let { a -> for (i in 0 until a.length()) hidden.add(a.getString(i)) }
             j.optJSONObject("custom")?.let { o -> for (k in o.keys()) o.getJSONArray(k).let { v -> custom[k] = v.getString(0) to v.getString(1) } }
+            j.optJSONObject("looks")?.let { o -> for (k in o.keys()) looks[k] = o.getBoolean(k) }
         } catch (_: Exception) {}
     }
     fun save() {
         val c = JSONObject(); for ((k, v) in custom) c.put(k, JSONArray(listOf(v.first, v.second)))
-        App.prefs.edit().putString(key, JSONObject().put("order", JSONArray(order)).put("hidden", JSONArray(hidden.toList())).put("custom", c).toString()).apply()
+        val lk = JSONObject(); for ((k, v) in looks) lk.put(k, v)
+        P.edit().putString(key, JSONObject().put("order", JSONArray(order)).put("hidden", JSONArray(hidden.toList())).put("custom", c).put("looks", lk).toString()).apply()
     }
     /** Puts the rows of each library in the same order as the libraries, leaving all other rows where they are. */
     fun follow(libs: List<String>) {
@@ -32,7 +36,7 @@ class RowPlan {
             slots.map { order[it] }.sortedBy { place(it) }.forEachIndexed { n, id -> order[slots[n]] = id }
         }
     }
-    companion object { fun reset() = App.prefs.edit().remove("rows" + Profile.suffix).apply() }
+    companion object { fun reset() = P.edit().remove("rows" + Profile.suffix).apply() }
 }
 
 class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
@@ -85,9 +89,9 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
         for (x in sections) if (x.type != "artist" && x.type != "photo" && (x.hidden != 0 || x.agent.endsWith(".none")))
             add("lib:${x.key}", x.title, "/library/sections/${x.key}/all?type=${if (x.type == "show") 2 else 1}&sort=addedAt:desc&$page")
         val once = "rowsFollow" + Profile.suffix
-        if (sections.isNotEmpty() && !App.prefs.getBoolean(once, false)) {
+        if (sections.isNotEmpty() && !P.getBoolean(once, false)) {
             if (libs.order.isNotEmpty() && plan.order.isNotEmpty()) { for (k in all.keys) if (k !in plan.order) plan.order.add(k); plan.follow(sections.map { it.key }); plan.save() }
-            App.prefs.edit().putBoolean(once, true).apply()
+            P.edit().putBoolean(once, true).apply()
         }
         arrange()
     }
@@ -101,6 +105,7 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
 
     private fun arrange() {
         for ((k, v) in plan.custom) if (k !in all) all[k] = Row(k, v.first, { v.second + (if ('?' in v.second) "&" else "?") + page })
+        for ((k, w) in plan.looks) all[k]?.let { if (!it.cw) it.strip.wide = w }
         if (sections.isEmpty()) return
         val o = ArrayList(plan.order.filter { it in all })
         for (k in all.keys) if (k !in o) o.add(k)
@@ -166,21 +171,24 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
 
     override fun draw(c: Canvas, dt: Float, now: Long, focused: Boolean): Boolean {
         hero((live.getOrNull(sel) ?: live.lastOrNull())?.strip?.current)
-        var busy = back.draw(c, dt)
-        if (heroItem != null) {
+        var busy = if (Opt.banner == 2) false else back.draw(c, dt)
+        val top = intArrayOf(440, 300, 110)[Opt.banner]
+        if (heroItem != null && Opt.banner < 2) {
             c.drawText(heroTitle, Kit.M, 212f, Kit.title)
             c.drawText(heroMeta, Kit.M, 266f, Kit.meta)
+        }
+        if (heroItem != null && Opt.banner == 0) {
             val hi = heroItem
             val sc = hi != null && Kit.hasScores(hi)
             if (sc) Kit.scoreRow(c, hi!!, Kit.M, 284f)
             heroText?.let { c.save(); c.translate(Kit.M, if (sc) 334f else 294f); it.draw(c); c.restore() }
         }
         busy = sy.step(dt) || busy
-        c.save(); c.clipRect(0f, 440f, 1920f, 1080f)
-        var y = 460f - sy.v
+        c.save(); c.clipRect(0f, top.toFloat(), 1920f, 1080f)
+        var y = top + 20f - sy.v
         for (i in live.indices) {
             val st = live[i].strip; val h = st.height
-            if (y + h > 440 && y < 1080) {
+            if (y + h > top && y < 1080) {
                 st.onPick = { k -> sel = i; st.select(k) }
                 busy = st.draw(c, y, focused && i == sel, dt, now, true) || busy
                 if (moving && i == sel) { val w = Kit.head.measureText(st.title); c.drawText("↕  Up and Down move this row, OK when done", Kit.M + w + 30, y + 34, Kit.meta) }
@@ -230,7 +238,11 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
             KeyEvent.KEYCODE_DPAD_DOWN -> { sel++; if (sel < live.size) live[sel].strip.refocus() else bi = 0; aim() }
             KeyEvent.KEYCODE_MENU -> if (ev.repeatCount == 0) {
                 val mine = r.id in plan.custom
-                val more = if (r.cw) emptyList() else listOf<Pair<String, () -> Unit>>("Move this row" to { moving = true; s.invalidate() }, (if (mine) "Remove this row" else "Hide this row") to { drop(r) })
+                val more = if (r.cw) emptyList() else listOf<Pair<String, () -> Unit>>(
+                    "Move this row" to { moving = true; s.invalidate() },
+                    (if (r.strip.wide) "Show as posters" else "Show as wide pictures") to { r.strip.wide = !r.strip.wide; plan.looks[r.id] = r.strip.wide; plan.save(); r.strip.update(r.strip.items); aim(); s.invalidate() },
+                    (if (Pinned.has(r.id)) "Unpin from the side menu" else "Pin to the side menu") to { if (Pinned.has(r.id)) { Pinned.remove(r.id); s.say("Unpinned") } else { Pinned.add(r.id, r.title, Pinned.base(r.path())); s.say("Pinned to the side menu") }; act.main.repin() },
+                    (if (mine) "Remove this row" else "Hide this row") to { drop(r) })
                 val i = r.strip.current
                 if (i == null) { if (more.isNotEmpty()) s.openMenu(r.title, more.map { it.first }, 0) { more[it].second() } }
                 else act.quick(s, i, if (r.cw) ({ r.strip.update(r.strip.items - i); relive() }) else null, more) { refresh() }
@@ -269,6 +281,7 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
         for (x in libs) if (!x.agent.endsWith(".none")) l.add("Genre from ${x.title}" to { choose("Genres", "/library/sections/${x.key}/genre") { i ->
             insert("gen:${x.key}:${i.key}", "${i.title}: ${x.title}", "/library/sections/${x.key}/all?type=${if (x.type == "show") "2&unwatchedLeaves=1" else "1&unwatched=1"}&genre=${i.key}&sort=addedAt:desc") } })
         l.add("Playlist" to { choose("Playlists", Plex.PLAYLISTS) { i -> insert("pl:${i.id}", i.title, "/playlists/${i.id}/items?unwatched=1") } })
+        if (libs.isNotEmpty()) l.add(0, "Build your own row  ›" to { Builder(s, libs) { id, title, path -> insert(id, title, path) }.start() })
         s.openMenu("Add a row", l.map { it.first }, 0) { l[it].second() }
     }
 
