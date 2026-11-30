@@ -59,7 +59,7 @@ Measured on a Fire TV Stick 4K Max:
 - **Seerr** requests (optional).
 - **Small touches**:
   - Hold OK on a title to mark it watched or unwatched.
-  - A screensaver after 5 minutes paused.
+  - A screensaver when paused (style and delay are up to you).
   - A choice of highlight colours.
   - Season or show posters for Continue watching.
 
