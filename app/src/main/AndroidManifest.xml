@@ -11,7 +11,6 @@
         android:usesCleartextTraffic="true" android:theme="@style/T" android:hardwareAccelerated="true">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
             android:icon="@mipmap/ic_launcher" android:banner="@drawable/banner" android:label="Vybe"
-            android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|touchscreen|fontScale|locale">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

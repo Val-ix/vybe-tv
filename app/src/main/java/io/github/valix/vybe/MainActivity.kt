@@ -23,6 +23,7 @@ class MainActivity : Activity() {
         super.onCreate(b)
         frame = FrameLayout(this)
         setContentView(frame)
+        immersive()
         if (Opt.background == 2) window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
         Music.act = this
         Img.onReady = { top?.invalidate() }
@@ -220,6 +221,31 @@ class MainActivity : Activity() {
     }
 
     /** A remote key press from somewhere else (mouse clicks, the scroll wheel): down then up, through the usual path. */
+    /** Phones: typing with the phone's own keyboard into a hidden text box; [change] gets the text as it changes. */
+    private var typing: android.widget.EditText? = null
+    fun type(start: String, change: (String) -> Unit) {
+        val e = typing ?: android.widget.EditText(this).also { ed ->
+            ed.alpha = 0f; ed.isSingleLine = true; ed.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            frame.addView(ed, FrameLayout.LayoutParams(1, 1)); typing = ed
+        }
+        (e.tag as? android.text.TextWatcher)?.let { e.removeTextChangedListener(it) }
+        e.setText(start); e.setSelection(start.length)
+        val w = object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) { change(s?.toString() ?: "") }
+        }
+        e.addTextChangedListener(w); e.tag = w
+        e.setOnEditorActionListener { _, _, _ -> stopTyping(); true }
+        e.requestFocus()
+        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(e, 0)
+    }
+    fun stopTyping() {
+        val e = typing ?: return
+        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(e.windowToken, 0)
+        e.clearFocus(); top?.requestFocus()
+    }
+
     fun press(code: Int) {
         val t = android.os.SystemClock.uptimeMillis()
         dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
@@ -228,11 +254,78 @@ class MainActivity : Activity() {
 
     // Mouse and touch: a quick click picks what's under it; the wheel moves like the arrow keys.
     private var downAt = 0L; private var downX = 0f; private var downY = 0f
+    private var stepX = 0f; private var stepY = 0f; private var axis = 0; private var held = false; private var holdX = 0f; private var holdY = 0f
+    /** Touch: 1 = the page follows the finger itself, 2 = it doesn't, so the highlight steps instead. */
+    private var scrolls = 0; private var lastX = 0f; private var lastY = 0f; private var vt: android.view.VelocityTracker? = null
+    private val slop by lazy { android.view.ViewConfiguration.get(this).scaledTouchSlop.toFloat() * 1.5f }
+    /** Long press = ☰ (options) on whatever is under the finger. */
+    private val hold = Runnable { val t = top ?: return@Runnable; held = true; t.focusAt(holdX, holdY); press(KeyEvent.KEYCODE_MENU) }
+
+    /** Phones and tablets: hide the status and navigation bars (swipe from the edge brings them back). */
+    private fun immersive() {
+        if (!App.touch) return
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            // The newer way: the old flags made some phones (Xiaomi) swallow the first tap after opening.
+            // Phones held upright keep their status bar (clock, battery) like other phone apps; films and sideways use the whole screen.
+            val upright = App.phone && resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+            window.setDecorFitsSystemWindows(upright)
+            window.insetsController?.let { ic ->
+                if (upright) ic.show(android.view.WindowInsets.Type.statusBars()) else ic.hide(android.view.WindowInsets.Type.statusBars())
+                ic.hide(android.view.WindowInsets.Type.navigationBars())
+                ic.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+            window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+            return
+        }
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = (android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+            android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
+        if (android.os.Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+    }
+    override fun onWindowFocusChanged(f: Boolean) { super.onWindowFocusChanged(f); if (f) immersive() }
+    override fun onConfigurationChanged(n: android.content.res.Configuration) { super.onConfigurationChanged(n); immersive() }
+    private val at = IntArray(2)
+    /** Touch positions come relative to the window; the page may sit lower (under the phone's status bar), so shift them onto it. */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val t = top ?: return super.dispatchTouchEvent(ev)
+        t.root.getLocationInWindow(at)
+        val dx = at[0].toFloat(); val dy = at[1].toFloat()
+        ev.offsetLocation(-dx, -dy)
+        try { return touch(t, ev) } finally { ev.offsetLocation(dx, dy) }
+    }
+    private fun touch(t: CanvasScreen, ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downAt = ev.eventTime; downX = ev.x; downY = ev.y }
-            MotionEvent.ACTION_UP -> if (ev.eventTime - downAt < 700 && kotlin.math.abs(ev.x - downX) < 40 && kotlin.math.abs(ev.y - downY) < 40) t.click(ev.x, ev.y)
+            MotionEvent.ACTION_DOWN -> {
+                downAt = ev.eventTime; downX = ev.x; downY = ev.y; stepX = ev.x; stepY = ev.y; axis = 0; held = false
+                scrolls = 0; lastX = ev.x; lastY = ev.y; vt?.recycle(); vt = android.view.VelocityTracker.obtain(); vt?.addMovement(ev)
+                App.ui.removeCallbacks(hold)
+                if (App.touch) { holdX = ev.x; holdY = ev.y; App.ui.postDelayed(hold, 550) }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = ev.x - downX; val dy = ev.y - downY
+                vt?.addMovement(ev)
+                if (axis == 0 && (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop)) { axis = if (kotlin.math.abs(dy) >= kotlin.math.abs(dx)) 2 else 1; App.ui.removeCallbacks(hold); lastX = downX; lastY = downY }
+                if (axis != 0 && scrolls != 2) {
+                    // Pages that can scroll follow the finger exactly.
+                    val mx = if (axis == 1) t.units(ev.x - lastX) else 0f; val my = if (axis == 2) t.units(ev.y - lastY) else 0f
+                    lastX = ev.x; lastY = ev.y
+                    if (t.drag(mx, my, t.units(downX), t.units(downY))) { scrolls = 1; t.invalidate(); return true }
+                    if (scrolls == 1) return true
+                    scrolls = 2
+                }
+                // Otherwise dragging moves the highlight one step per card or row, as the content would follow the finger.
+                val step = frame.width / Kit.W * (if (axis == 2) (if (Kit.portrait) 420f else 120f) else (if (Kit.portrait) Kit.PW + 24f else 150f))
+                if (axis == 2) while (kotlin.math.abs(ev.y - stepY) > step) { val up = ev.y > stepY; press(if (up) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN); stepY += if (up) step else -step }
+                if (axis == 1) while (kotlin.math.abs(ev.x - stepX) > step) { val l = ev.x > stepX; press(if (l) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT); stepX += if (l) step else -step }
+            }
+            MotionEvent.ACTION_UP -> {
+                App.ui.removeCallbacks(hold)
+                if (scrolls == 1) vt?.let { v -> v.addMovement(ev); v.computeCurrentVelocity(1000); t.fling(t.units(v.xVelocity) * (if (axis == 1) 1 else 0), t.units(v.yVelocity) * (if (axis == 2) 1 else 0), t.units(downX), t.units(downY)); t.invalidate() }
+                vt?.recycle(); vt = null
+                if (!held && axis == 0 && ev.eventTime - downAt < 700 && kotlin.math.abs(ev.x - downX) < 40 && kotlin.math.abs(ev.y - downY) < 40) t.click(ev.x, ev.y)
+            }
+            MotionEvent.ACTION_CANCEL -> App.ui.removeCallbacks(hold)
         }
         return true
     }

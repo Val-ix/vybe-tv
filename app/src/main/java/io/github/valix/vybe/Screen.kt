@@ -22,16 +22,30 @@ abstract class CanvasScreen(val act: MainActivity) : View(act as Context) {
     /** True if Back was dealt with here. */
     open fun back() = false
     abstract fun paint(c: Canvas, dt: Float, now: Long): Boolean
+    /** Touch: the finger moved by dx,dy (drawing units) after starting at x,y. True if the page scrolled itself;
+     *  false falls back to stepping the highlight like the arrow keys. */
+    open fun drag(dx: Float, dy: Float, x: Float, y: Float): Boolean = false
+    /** Touch: the finger let go moving at vx,vy (drawing units a second). */
+    open fun fling(vx: Float, vy: Float, x: Float, y: Float) {}
+    /** Screen pixels to drawing units. */
+    fun units(px: Float) = if (sc > 0f) px / sc else px
     abstract fun key(code: Int, ev: KeyEvent): Boolean
 
     /** Places a mouse click can land on, noted while drawing (screen pixels), last drawn on top. */
     class Hit(val r: RectF, val ok: Boolean, var focus: () -> Unit)
     val clickAreas = ArrayList<Hit>()
+    private var sc = 1f; private var ox = 0f; private var oy = 0f
+
+    /** Long press on a phone: highlight what's under the finger without pressing it. */
+    fun focusAt(x: Float, y: Float): Boolean {
+        val h = clickAreas.lastOrNull { it.r.contains(x, y) } ?: return false
+        h.focus(); invalidate(); return true
+    }
 
     /** A click: highlight what's under the pointer and, for most things, press OK on it. */
     fun click(x: Float, y: Float) {
         val h = clickAreas.lastOrNull { it.r.contains(x, y) } ?: return
-        clickX = if (width > 0) x * 1920f / width else x
+        clickX = if (width > 0) (x - ox) / sc else x
         h.focus(); invalidate()
         if (h.ok) act.press(KeyEvent.KEYCODE_DPAD_CENTER)
     }
@@ -39,7 +53,7 @@ abstract class CanvasScreen(val act: MainActivity) : View(act as Context) {
     val menuOpen get() = menu != null
     /** [back] runs when Back closes it, so a sub-menu can go back to its parent. */
     fun openMenu(title: String, labels: List<String>, sel: Int, back: (() -> Unit)? = null, mark: Int = -1, swatch: List<Int>? = null, pick: (Int) -> Unit) { menu = Menu(title, labels, sel.coerceAtLeast(0), pick, back, mark, swatch); invalidate() }
-    protected open val toastY get() = 960f
+    protected open val toastY get() = Kit.H - 120f
     fun closeMenu() { menu = null; invalidate() }
     fun say(s: String) { toast = s; toastUntil = SystemClock.uptimeMillis() + 3500; invalidate(); App.ui.postDelayed({ invalidate() }, 3600) }
 
@@ -63,13 +77,18 @@ abstract class CanvasScreen(val act: MainActivity) : View(act as Context) {
         last = now
         clickAreas.clear(); drawing = this
         c.save()
-        c.scale(width / 1920f, height / 1080f)
+        // Scaled evenly so circles stay round; the drawing area takes the screen's shape (see Kit.W, Kit.H).
+        // Upright phones draw on a narrower area so everything comes out bigger (three posters across); tablets keep 1080.
+        if (height > width) { Kit.W = if (App.phone) 880f else 1080f; Kit.H = Kit.W * height / width }
+        else if (width * 9 >= height * 16) { Kit.H = 1080f; Kit.W = 1080f * width / height } else { Kit.W = 1920f; Kit.H = 1920f * height / width }
+        sc = width / Kit.W; ox = 0f; oy = 0f
+        c.translate(ox, oy); c.scale(sc, sc)
         var busy = paint(c, dt, now)
         menu?.let { busy = it.draw(c, dt) || busy }
         Door.draw(c)
         if (now < toastUntil) {
             val w = Kit.body.measureText(toast) + 80
-            Kit.round(c, (1920 - w) / 2, toastY, w, 76f, 38f, Kit.SURF2); c.drawText(toast, (1920 - w) / 2 + 40, toastY + 48, Kit.body)
+            Kit.round(c, (Kit.W - w) / 2, toastY, w, 76f, 38f, Kit.SURF2); c.drawText(toast, (Kit.W - w) / 2 + 40, toastY + 48, Kit.body)
         }
         c.restore()
         drawing = null
@@ -108,7 +127,7 @@ class Menu(title: String, labels: List<String>, var sel: Int, val pick: (Int) ->
     /** Wider when the choices are long. */
     private val wide = (labels.indices.maxOfOrNull { Kit.btn.measureText(names[it]) + (if (values[it].isEmpty()) 0f else Kit.bodyDim.measureText(values[it]) + 40) } ?: 0f)
         .coerceAtLeast(Kit.head.measureText(head)) + 190
-    private val left = 1920f - wide.coerceIn(560f, 900f)
+    private val left = Kit.W - wide.coerceIn(560f, 900f)
     fun key(k: Int) {
         when (k) {
             KeyEvent.KEYCODE_DPAD_UP -> if (sel > 0) sel--
@@ -120,18 +139,18 @@ class Menu(title: String, labels: List<String>, var sel: Int, val pick: (Int) ->
     fun draw(c: Canvas, dt: Float): Boolean {
         if (first) { aim(); sy.jump(sy.to); first = false }
         val busy = sy.step(dt) or inn.step(dt, 22f)
-        val x = left + inn.v; val r = 1920f - 40
-        Kit.fill.color = 0x66000000; c.drawRect(0f, 0f, x, 1080f, Kit.fill)
-        Kit.fill.color = 0xF2121A1D.toInt(); c.drawRect(x, 0f, 2000f, 1080f, Kit.fill)
+        val x = left + inn.v; val r = Kit.W - 40
+        Kit.fill.color = 0x66000000; c.drawRect(0f, 0f, x, Kit.H, Kit.fill)
+        Kit.fill.color = 0xF2121A1D.toInt(); c.drawRect(x, 0f, 2000f, Kit.H, Kit.fill)
         c.drawText(Kit.cut(head, Kit.head, r - x - 70), x + 56, 104f, Kit.head)
         if (sub.isNotEmpty()) c.drawText(Kit.cut(sub, Kit.small, r - x - 70), x + 56, 142f, Kit.small)
         val scr = CanvasScreen.drawing
-        CanvasScreen.hit(c, 0f, 0f, x, 1080f, false) { scr?.act?.press(KeyEvent.KEYCODE_BACK) }
-        CanvasScreen.hit(c, x, 0f, 1920f - x, 1080f, false) { }
-        c.save(); c.clipRect(x, TOP - 10, 1920f, 1080f)
+        CanvasScreen.hit(c, 0f, 0f, x, Kit.H, false) { scr?.act?.press(KeyEvent.KEYCODE_BACK) }
+        CanvasScreen.hit(c, x, 0f, Kit.W - x, Kit.H, false) { }
+        c.save(); c.clipRect(x, TOP - 10, Kit.W, Kit.H)
         for (i in names.indices) {
             val y = TOP + i * ROW - sy.v
-            if (y < TOP - ROW || y > 1080) continue
+            if (y < TOP - ROW || y > Kit.H) continue
             CanvasScreen.hit(c, x + 28, y, r - x - 28, 64f) { sel = i }
             val on = i == sel
             if (on) Kit.round(c, x + 28, y, r - x - 28, 64f, 32f, Kit.LIME)

@@ -26,7 +26,10 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
@@ -57,11 +60,13 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     private var message = ""
     private val born = SystemClock.uptimeMillis()
 
-    private var showUntil = 0L
+    private var showUntil = 0L; private var oldTurn = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     private var seekTo = -1L; private var seekHeld = 0
     private var marker: Marker? = null; private val skipped = HashSet<Marker>()
     private var next: Item? = null; private var nextAsked = false; private var nextKnown = false
     private var lastReport = 0L; private var buffering = true
+    /** Bytes of the film received so far (from the loader thread), and when the first ones came. */
+    @Volatile private var got = 0L; private var firstByteAt = 0L; private var startAt = 0L
     private var extSub: Stream? = null; private var tracksDone = false; private var keyPressed = false
     private var titleText = ""; private var subText = ""; private var info = ""
     private var resumeAt = 0L; private var stopped = false
@@ -119,6 +124,8 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         super.onShow()
         if (started) return
         started = true
+        // Phones turn sideways for the film, as other video apps do, and back afterwards.
+        if (App.phone) { oldTurn = act.requestedOrientation; act.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
         Music.stop()
         act.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Build the player while the server answers, so the two waits overlap.
@@ -132,6 +139,12 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
 
     private fun makePlayer() {
         http = DefaultHttpDataSource.Factory().setConnectTimeoutMs(6000).setReadTimeoutMs(20000).setAllowCrossProtocolRedirects(false)
+            .setTransferListener(object : TransferListener {
+                override fun onTransferInitializing(s: DataSource, d: DataSpec, n: Boolean) {}
+                override fun onTransferStart(s: DataSource, d: DataSpec, n: Boolean) {}
+                override fun onBytesTransferred(s: DataSource, d: DataSpec, n: Boolean, bytes: Int) { got += bytes }
+                override fun onTransferEnd(s: DataSource, d: DataSpec, n: Boolean) {}
+            })
             
             // Trailers come from the internet, so nothing of the house server goes with them.
             .setDefaultRequestProperties(if (trailer) emptyMap() else Plex.headers.filterKeys { it != "Accept" } + mapOf("X-Plex-Session-Identifier" to sid))
@@ -224,9 +237,35 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         p.setMediaItem(if (transcoding) hls() else direct(), at)
         if (Opt.matchRate && !trailer) {
             val id = Rate.pick(act, part?.streams?.firstOrNull { it.type == 1 }?.frameRate ?: 0f)
-            if (id != 0) { buffering = true; invalidate(); Rate.switch(act, id) { if (!dead && player === p) { p.prepare(); p.playWhenReady = true } }; return }
+            if (id != 0) { buffering = true; invalidate(); Rate.switch(act, id) { if (!dead && player === p) go(p, at) }; return }
         }
+        go(p, at)
+    }
+
+    private fun go(p: ExoPlayer, at: Long) {
+        got = 0; firstByteAt = 0; startAt = at
         p.prepare(); p.playWhenReady = true
+        App.ui.removeCallbacks(stuck); if (!transcoding && !trailer) App.ui.postDelayed(stuck, 1000)
+    }
+
+    /**
+     * A few files can't be opened as they are even though the data arrives (e.g. MKVs with the
+     * track list at the end, after the video). Once data is flowing, a normal file is ready in well
+     * under a second; if it still isn't after 5 s (or 96 MB), or nothing at all came for 45 s, the server converts it.
+     */
+    private val stuck = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            if (dead || transcoding || firstFrame || p.playbackState == Player.STATE_READY) return
+            val now = SystemClock.uptimeMillis()
+            if (got > 0 && firstByteAt == 0L) firstByteAt = now
+            // A normal film stops loading at the 56 MB buffer limit; reading far past it means no track list was found.
+            if (got > 96L * 1024 * 1024 || (firstByteAt > 0 && now - firstByteAt > 5000) || now - born > 45000) {
+                Logs.note("not ready after ${now - born} ms with $got bytes in: converting")
+                fallback(startAt); return
+            }
+            App.ui.postDelayed(this, 250)
+        }
     }
 
     private fun direct(): MediaItem {
@@ -241,7 +280,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
 
     private fun hlsQuery() = "path=${Plex.enc("/library/metadata/${item.id}")}&mediaIndex=$mediaIndex&partIndex=0&protocol=hls&fastSeek=1&directPlay=0&directStream=1&directStreamAudio=1" +
         "&videoQuality=100&videoResolution=${QUALITY[quality].res}&maxVideoBitrate=${QUALITY[quality].rate}&subtitles=burn&copyts=1&session=$sid&X-Plex-Session-Identifier=$sid" +
-        "&X-Plex-Client-Identifier=${Plex.clientId}&X-Plex-Product=Vybe&X-Plex-Platform=Android&X-Plex-Device=${Plex.enc("Fire TV")}" +
+        "&X-Plex-Client-Identifier=${Plex.clientId}&X-Plex-Product=Vybe&X-Plex-Platform=Android&X-Plex-Device=${Plex.enc(Plex.device)}" +
         "&X-Plex-Client-Profile-Extra=" + Plex.enc("add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264&audioCodec=aac,ac3,eac3)") +
         (if (Plex.token.isNotEmpty()) "&X-Plex-Token=${Plex.token}" else "")
 
@@ -442,7 +481,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
                 if (!Sleep.warned && Sleep.until - now < 60000) { Sleep.warned = true; say("Sleep timer: stopping in a minute") }
             }
             if (now < showUntil) invalidate()
-            if (p.isPlaying) App.ui.postDelayed(this, 500)
+            if (p.isPlaying) App.ui.postDelayed(this, 250)
         }
     }
 
@@ -549,13 +588,14 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         App.ui.removeCallbacks(saverTick)
         report("stopped")
         dead = true
-        App.ui.removeCallbacks(tick); App.ui.removeCallbacks(commit); App.ui.removeCallbacks(redraw); App.ui.removeCallbacks(giveUp)
+        App.ui.removeCallbacks(tick); App.ui.removeCallbacks(commit); App.ui.removeCallbacks(redraw); App.ui.removeCallbacks(giveUp); App.ui.removeCallbacks(stuck)
         if (transcoding) Plex.fire("/video/:/transcode/universal/stop?session=$sid")
         Night.release()
         player?.removeListener(this); player?.release(); player = null
         session?.release(); session = null
         act.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         Rate.reset(act)
+        if (App.phone) act.requestedOrientation = oldTurn
     }
 
     // ---- controls ----
@@ -749,12 +789,12 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         val l = people.items; val on = ctlRow == 3
         if (l.isEmpty()) { val t = if (castAsked && !item.isEpisode) "Plex has no cast for this" else "Looking for the cast…"; c.drawText(t, Kit.M, top + 60, Kit.small); return false }
         castAt = castAt.coerceIn(0, l.size - 1)
-        castX.to = (castAt * CAST_STEP - (1920 - 2 * Kit.M - CAST_D) / 2).coerceIn(0f, (l.size * CAST_STEP - (CAST_STEP - CAST_D) - (1920 - 2 * Kit.M)).coerceAtLeast(0f))
+        castX.to = (castAt * CAST_STEP - (Kit.W - 2 * Kit.M - CAST_D) / 2).coerceIn(0f, (l.size * CAST_STEP - (CAST_STEP - CAST_D) - (Kit.W - 2 * Kit.M)).coerceAtLeast(0f))
         val busy = castX.step(dt)
-        c.save(); c.clipRect(0f, top - 20, 1920f, 1080f)
+        c.save(); c.clipRect(0f, top - 20, Kit.W, Kit.H)
         for (i in l.indices) {
             val x = Kit.M + i * CAST_STEP - castX.v
-            if (x + CAST_STEP < 0 || x > 1920) continue
+            if (x + CAST_STEP < 0 || x > Kit.W) continue
             val w = l[i]; val r = CAST_D / 2; val cx = x + CAST_STEP / 2 - 10
             val p = if (w.thumb.isEmpty()) null else Img.get(Img.key(w.thumb, CAST_D.toInt(), CAST_D.toInt()))
             if (p != null) { c.save(); c.translate(cx - r, top); Kit.pic.alpha = 255; Kit.pic.shader = p.shader; c.drawCircle(r, r, r, Kit.pic); c.restore() }
@@ -807,7 +847,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         mid.add(Btn("Play", if (on) "Pause" else "Play", if (on) "Pause" else "Play") { toggle() })
         if (run && "Next" !in off) mid.add(Btn("Next", "Next", "Next") { ctl = false; goNext() })
         side.forEachIndexed { i, o -> o.x = Kit.M + 34 + i * 110f }
-        mid.forEachIndexed { i, o -> o.x = 960f + (i - (mid.size - 1) / 2f) * 130f }
+        mid.forEachIndexed { i, o -> o.x = Kit.W / 2 + (i - (mid.size - 1) / 2f) * 130f }
         return side + mid
     }
 
@@ -888,12 +928,12 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     private fun drawChapters(c: Canvas, top: Float, dt: Float): Boolean {
         val l = item.chapters; val on = ctlRow == 2; val now = chapterNow()
         val at = if (on) chAt else now
-        chX.to = (at * CH_STEP - (1920 - 2 * Kit.M - CH_W) / 2).coerceIn(0f, (l.size * CH_STEP - 24 - (1920 - 2 * Kit.M)).coerceAtLeast(0f))
+        chX.to = (at * CH_STEP - (Kit.W - 2 * Kit.M - CH_W) / 2).coerceIn(0f, (l.size * CH_STEP - 24 - (Kit.W - 2 * Kit.M)).coerceAtLeast(0f))
         val busy = chX.step(dt)
-        c.save(); c.clipRect(0f, top - 20, 1920f, 1080f)
+        c.save(); c.clipRect(0f, top - 20, Kit.W, Kit.H)
         for (i in l.indices) {
             val x = Kit.M + i * CH_STEP - chX.v
-            if (x + CH_W < 0 || x > 1920) continue
+            if (x + CH_W < 0 || x > Kit.W) continue
             val ch = l[i]
             val p = if (ch.thumb.isEmpty()) null else Img.get(Img.key(ch.thumb, CH_W.toInt(), CH_H.toInt()))
             if (p != null) { c.save(); c.translate(x, top); Kit.pic.alpha = 255; Kit.pic.shader = p.shader; c.drawRoundRect(0f, 0f, CH_W, CH_H, 10f, 10f, Kit.pic); c.restore() }
@@ -960,16 +1000,18 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     private fun drawAbout(c: Canvas, now: Long): Boolean {
         if (aboutAt == 0L) aboutAt = now
         val a = ((now - aboutAt) / 400f).coerceIn(0f, 1f)
-        if (aboutFor != item.id) { aboutFor = item.id; aboutText = Kit.para(item.summary, Kit.body, 1000, 5) }
-        aboutShade.shader = android.graphics.LinearGradient(0f, 0f, 1300f, 0f, (0xD8 * a).toInt() shl 24, 0, android.graphics.Shader.TileMode.CLAMP)
-        c.drawRect(0f, 0f, 1300f, 1080f, aboutShade)
+        val sw = minOf(1300f, Kit.W); val ty = 1080f - Kit.H + (if (Kit.portrait) 60f else 0f)
+        if (aboutFor != item.id) { aboutFor = item.id; aboutText = Kit.para(item.summary, Kit.body, minOf(1000, (Kit.W - 2 * Kit.M).toInt()), 5) }
+        aboutShade.shader = android.graphics.LinearGradient(0f, 0f, sw, 0f, (0xD8 * a).toInt() shl 24, if (Kit.portrait) (0xD8 * a).toInt() shl 24 else 0, android.graphics.Shader.TileMode.CLAMP)
+        c.drawRect(0f, 1080f - Kit.H, sw, 1080f, aboutShade)
         val alpha = (255 * a).toInt()
         val head = if (item.isEpisode) item.grandTitle else item.title
         val sub = if (item.isEpisode) "S${item.parentIndex} · E${item.index}   ${item.title}" else Kit.meta(item)
         Kit.title.alpha = alpha; Kit.meta.alpha = alpha; Kit.body.alpha = alpha
-        c.drawText(Kit.cut(head, Kit.title, 1100f), Kit.M, 300f, Kit.title)
-        c.drawText(Kit.cut(sub, Kit.meta, 1100f), Kit.M, 356f, Kit.meta)
-        aboutText?.let { t -> c.save(); c.translate(Kit.M, 390f); t.draw(c); c.restore() }
+        val tw = minOf(1100f, Kit.W - 2 * Kit.M)
+        c.drawText(Kit.cut(head, Kit.title, tw), Kit.M, ty + 300f, Kit.title)
+        c.drawText(Kit.cut(sub, Kit.meta, tw), Kit.M, ty + 356f, Kit.meta)
+        aboutText?.let { t -> c.save(); c.translate(Kit.M, ty + 390f); t.draw(c); c.restore() }
         Kit.title.alpha = 255; Kit.meta.alpha = 255; Kit.body.alpha = 255
         if (a < 1f) { postInvalidateDelayed(16); return true }
         return false
@@ -987,13 +1029,13 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             val a = (now % 90000) / 90000f * 6.2832f
             val sc = 1.08f + .04f * kotlin.math.sin(a)
             c.save(); c.translate(960f + 40 * kotlin.math.cos(a), 540f + 24 * kotlin.math.sin(a * 2)); c.scale(sc, sc); c.translate(-960f, -540f)
-            Kit.pic.shader = p.shader; Kit.pic.alpha = 120; c.drawRect(0f, 0f, 1920f, 1080f, Kit.pic); Kit.pic.alpha = 255
+            Kit.pic.shader = p.shader; Kit.pic.alpha = 120; c.drawRect(0f, 0f, Kit.W, Kit.H, Kit.pic); Kit.pic.alpha = 255
             c.restore()
         }
         val cal = Calendar.getInstance()
         val clock = Kit.hm(cal)
         val spot = ((now - lastKey) / 60000 % 4).toInt()
-        val x = if (spot % 2 == 0) Kit.M + 40 else 1920 - Kit.M - 40 - 760f; val y = if (spot < 2) 200f else 760f
+        val x = if (spot % 2 == 0) Kit.M + 40 else Kit.W - Kit.M - 40 - 760f; val y = if (spot < 2) 200f else 760f
         c.drawText(clock, x, y, Kit.big)
         c.drawText(Kit.cut(titleText, Kit.head, 760f), x, y + 70, Kit.head)
         if (subText.isNotEmpty()) c.drawText(Kit.cut(subText, Kit.bodyDim, 760f), x, y + 114, Kit.bodyDim)
@@ -1003,35 +1045,41 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
 
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
         // A click on the picture brings up the controls; with them showing, it pauses or plays.
-        CanvasScreen.hit(c, 0f, 0f, 1920f, 1080f, false) { if (!ctl && !trailer) act.press(KeyEvent.KEYCODE_DPAD_DOWN) else toggle() }
+        CanvasScreen.hit(c, 0f, 0f, Kit.W, Kit.H, false) {
+            // On a touch screen a tap on the picture shows or hides the controls (they have their own Play/Pause).
+            if (App.touch && !trailer) { if (ctl || SystemClock.uptimeMillis() < showUntil) { ctl = false; showUntil = 0; invalidate() } else act.press(KeyEvent.KEYCODE_DPAD_DOWN) }
+            else if (!ctl && !trailer) act.press(KeyEvent.KEYCODE_DPAD_DOWN) else toggle()
+        }
+        // Upright phones: the controls sit along the bottom, as on a TV.
+        if (Kit.H > 1080f) c.translate(0f, Kit.H - 1080f)
         App.ui.removeCallbacks(saverTick)
         if (saving(now)) { if (subs.visibility != View.INVISIBLE) subs.visibility = View.INVISIBLE; drawSaver(c, now); return false }
         if (subs.visibility != View.VISIBLE) subs.visibility = View.VISIBLE
         if (player?.playWhenReady == false) App.ui.postDelayed(saverTick, (saverMs - (now - lastKey)).coerceAtLeast(0) + 100)
         if (message.isNotEmpty()) {
             val w = Kit.body.measureText(message) + 100
-            Kit.round(c, (1920 - w) / 2, 480f, w, 100f, 24f, Kit.SURF); c.drawText(message, (1920 - w) / 2 + 50, 541f, Kit.body)
+            Kit.round(c, (Kit.W - w) / 2, 480f, w, 100f, 24f, Kit.SURF); c.drawText(message, (Kit.W - w) / 2 + 50, 541f, Kit.body)
             return false
         }
         asking?.let { n ->
-            Kit.fill.color = 0xE0000000.toInt(); c.drawRect(0f, 0f, 1920f, 1080f, Kit.fill)
-            c.drawText("Still watching?", 960 - Kit.title.measureText("Still watching?") / 2, 440f, Kit.title)
+            Kit.fill.color = 0xE0000000.toInt(); c.drawRect(0f, 0f, Kit.W, Kit.H, Kit.fill)
+            c.drawText("Still watching?", Kit.W / 2 - Kit.title.measureText("Still watching?") / 2, 440f, Kit.title)
             val t = Kit.cut("Next: " + (if (n.isEpisode) "${n.grandTitle}  S${n.parentIndex} · E${n.index}  ${n.title}" else n.title), Kit.body, 1500f)
-            c.drawText(t, 960 - Kit.body.measureText(t) / 2, 510f, Kit.body)
-            val w = Kit.btn.measureText("Keep watching") + 56; Kit.pill(c, "Keep watching", 960 - w / 2, 560f, true)
-            c.drawText("Back to stop", 960 - Kit.small.measureText("Back to stop") / 2, 680f, Kit.small)
+            c.drawText(t, Kit.W / 2 - Kit.body.measureText(t) / 2, 510f, Kit.body)
+            val w = Kit.btn.measureText("Keep watching") + 56; Kit.pill(c, "Keep watching", Kit.W / 2 - w / 2, 560f, true)
+            c.drawText("Back to stop", Kit.W / 2 - Kit.small.measureText("Back to stop") / 2, 680f, Kit.small)
             return false
         }
         if (adjust != 0) {
             val t = if (adjust == 1) "Sound: ${Shift.label(Opt.soundDelay)}" else "Subtitles: ${Shift.label(subShift)}"
             Kit.round(c, 560f, 60f, 800f, 130f, 28f, 0xE6182226.toInt())
-            c.drawText("◀   $t   ▶", 960 - Kit.head.measureText("◀   $t   ▶") / 2, 118f, Kit.head)
-            c.drawText("Left for earlier, Right for later, OK when done", 960 - Kit.small.measureText("Left for earlier, Right for later, OK when done") / 2, 164f, Kit.small)
+            c.drawText("◀   $t   ▶", Kit.W / 2 - Kit.head.measureText("◀   $t   ▶") / 2, 118f, Kit.head)
+            c.drawText("Left for earlier, Right for later, OK when done", Kit.W / 2 - Kit.small.measureText("Left for earlier, Right for later, OK when done") / 2, 164f, Kit.small)
             return false
         }
         var busy = false
         if (castOn) {
-            Kit.fill.color = 0xC8000000.toInt(); c.drawRect(0f, 500f, 1920f, 1080f, Kit.fill)
+            Kit.fill.color = 0xC8000000.toInt(); c.drawRect(0f, 500f, Kit.W, Kit.H, Kit.fill)
             if (subs.translationY != -height * .48f) subs.translationY = -height * .48f
             return people.draw(c, 545f, true, dt, now, true)
         }
@@ -1046,8 +1094,8 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         if (subs.translationY != lift) subs.translationY = lift
         if ((buffering || !firstFrame) && now - born > 250) {
             // three pulsing dots
-            for (i in 0..2) { val s = kotlin.math.sin((now % 900) / 900f * 6.283f - i * .9f); Kit.fill.color = Kit.LIME; c.drawCircle(910f + i * 50, 540f, 11f + 6f * s, Kit.fill) }
-            if (!firstFrame && now - born > 2500) { val t = "Waking the disk on the server"; c.drawText(t, 960 - Kit.body.measureText(t) / 2, 630f, Kit.body) }
+            for (i in 0..2) { val s = kotlin.math.sin((now % 900) / 900f * 6.283f - i * .9f); Kit.fill.color = Kit.LIME; c.drawCircle(Kit.W / 2 - 50 + i * 50, 540f, 11f + 6f * s, Kit.fill) }
+            if (!firstFrame && now - born > 2500) { val t = if (got == 0L && !transcoding) "Waking the disk on the server" else "Getting it ready"; c.drawText(t, Kit.W / 2 - Kit.body.measureText(t) / 2, 630f, Kit.body) }
             busy = true
         }
         val b = button()
@@ -1056,29 +1104,31 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             val n = next
             val t = if (b == 2 && countUntil > 0) (if (n != null) "Next episode in $secs" else "Finishing in $secs") else if (marker?.type == "credits") "Skip credits" else "Skip intro"
             val w = Kit.btn.measureText(t) + 56; val py = if (show) 850f else 930f
-            Kit.pill(c, t, 1920 - Kit.M - w, py, true)
+            Kit.pill(c, t, Kit.W - Kit.M - w, py, true)
             if (b == 2 && countUntil > 0 && n != null) {
                 val pic = Img.get(n.wideKey)
-                val px = 1920 - Kit.M - Kit.WW; val pt = py - 40 - Kit.WH
+                val px = Kit.W - Kit.M - Kit.WW; val pt = py - 40 - Kit.WH
                 if (pic != null) { c.save(); c.translate(px, pt); Kit.pic.alpha = 255; Kit.pic.shader = pic.shader; c.drawRoundRect(0f, 0f, Kit.WW.toFloat(), Kit.WH.toFloat(), 10f, 10f, Kit.pic); c.restore() }
                 else Kit.round(c, px, pt, Kit.WW.toFloat(), Kit.WH.toFloat(), 10f, Kit.SURF)
                 val up = Kit.cut(if (n.isEpisode) "S${n.parentIndex} · E${n.index}  ${n.title}" else n.title, Kit.label, 700f)
-                c.drawText(up, 1920 - Kit.M - Kit.label.measureText(up), py - 22, Kit.label)
-                c.drawText("OK to play now, Back to keep watching", 1920 - Kit.M - Kit.small.measureText("OK to play now, Back to keep watching"), py + 96, Kit.small)
+                c.drawText(up, Kit.W - Kit.M - Kit.label.measureText(up), py - 22, Kit.label)
+                c.drawText("OK to play now, Back to keep watching", Kit.W - Kit.M - Kit.small.measureText("OK to play now, Back to keep watching"), py + 96, Kit.small)
             }
         }
         if (!show && !ctl) return busy
+        if (App.touch && !trailer && firstFrame && !menuOpen) touchControls(c)
         val canAbout = player?.playWhenReady == false && !ctl && !menuOpen && !trailer && item.summary.isNotEmpty()
         if (canAbout && now - lastKey > 5000) busy = drawAbout(c, now) || busy
         else { aboutAt = 0L; if (canAbout) postInvalidateDelayed(5050 - (now - lastKey)) }
-        Kit.fill.color = 0x99000000.toInt(); c.drawRect(0f, 930f - up, 1920f, 1080f, Kit.fill)
+        Kit.fill.color = 0x99000000.toInt(); c.drawRect(0f, 930f - up, Kit.W, Kit.H, Kit.fill)
         if (player?.playWhenReady == false) {
             // The time of day in the top corner while paused, on a soft dark pill so it reads over any picture.
             val k = Calendar.getInstance()
             val tm = Kit.hm(k)
             val tw = Kit.tabOn.measureText(tm)
-            Kit.round(c, 1920 - Kit.M - tw - 28, 34f, tw + 56, 58f, 29f, 0x99000000.toInt())
-            c.drawText(tm, 1920 - Kit.M - tw, 73f, Kit.tabOn)
+            val ty = 1080f - Kit.H   // the screen's top edge (the drawing is shifted down on upright phones)
+            Kit.round(c, Kit.W - Kit.M - tw - 28, ty + 34f, tw + 56, 58f, 29f, 0x99000000.toInt())
+            c.drawText(tm, Kit.W - Kit.M - tw, ty + 73f, Kit.tabOn)
             postInvalidateDelayed(60_000L - System.currentTimeMillis() % 60_000L + 50)
         }
         val d = dur().coerceAtLeast(1); val t = if (seekTo >= 0) seekTo else pos()
@@ -1087,10 +1137,10 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         c.drawText(name, Kit.M, y - 40, Kit.body)
         val cal = Calendar.getInstance(); cal.timeInMillis += d - t
         val r = (if (player?.playWhenReady == false) "Paused    " else "") + (if (Sleep.on) "Sleep: ${Sleep.label()}    " else "") + ("Ends " + Kit.hm(cal))
-        c.drawText(r, 1920 - Kit.M - Kit.bodyDim.measureText(r), y - 40, Kit.bodyDim)
+        c.drawText(r, Kit.W - Kit.M - Kit.bodyDim.measureText(r), y - 40, Kit.bodyDim)
         val a = Kit.clock(t); val z = "-" + Kit.clock(d - t)
-        val x0 = Kit.M + 130; val w = 1920 - 2 * Kit.M - 270
-        c.drawText(a, Kit.M, y + 13, Kit.label); c.drawText(z, 1920 - Kit.M - Kit.label.measureText(z), y + 13, Kit.label)
+        val x0 = Kit.M + 130; val w = Kit.W - 2 * Kit.M - 270
+        c.drawText(a, Kit.M, y + 13, Kit.label); c.drawText(z, Kit.W - Kit.M - Kit.label.measureText(z), y + 13, Kit.label)
         val f = (t.toFloat() / d).coerceIn(0f, 1f)
         Kit.round(c, x0, y, w, 6f, 3f, 0x44FFFFFF)
         Kit.round(c, x0, y, w * ((player?.bufferedPosition ?: 0).toFloat() / d).coerceIn(0f, 1f), 6f, 3f, 0x44FFFFFF)
@@ -1110,6 +1160,30 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             if (chs && (if (ctlRow == 3) drawCast(c, by + 92, dt) else drawChapters(c, by + 92, dt))) busy = true
         }
         return busy
+    }
+
+    /** Phones and tablets: big Play/Pause in the middle, jump back and forward either side, and a close button top left. */
+    private fun touchControls(c: Canvas) {
+        val cy = 1080f - Kit.H / 2; val cx = Kit.W / 2; val top = 1080f - Kit.H
+        val playing = player?.playWhenReady == true
+        Kit.fill.color = 0x88000000.toInt(); c.drawCircle(cx, cy, 78f, Kit.fill)
+        Icons.draw(c, if (playing) "Pause" else "Play", cx, cy, Kit.TEXT, 1.6f)
+        CanvasScreen.hit(c, cx - 90, cy - 90, 180f, 180f, false) { toggle(); peek() }
+        val secs = Opt.jump
+        for (k in listOf(-1, 1)) {
+            val x = cx + k * 230f
+            Kit.fill.color = 0x88000000.toInt(); c.drawCircle(x, cy, 58f, Kit.fill)
+            val t = (if (k < 0) "−" else "+") + secs
+            c.drawText(t, x - Kit.btn.measureText(t) / 2, cy + 10, Kit.btn)
+            CanvasScreen.hit(c, x - 70, cy - 70, 140f, 140f, false) { jump(k * secs * 1000L) }
+        }
+        // Close: back to the page you came from.
+        val bx = Kit.M + 10; val byy = top + 80
+        Kit.fill.color = 0x88000000.toInt(); c.drawCircle(bx, byy, 40f, Kit.fill)
+        Kit.ring.color = Kit.TEXT; Kit.ring.strokeWidth = 5f
+        c.drawLine(bx - 14, byy - 14, bx + 14, byy + 14, Kit.ring); c.drawLine(bx + 14, byy - 14, bx - 14, byy + 14, Kit.ring)
+        Kit.ring.color = Kit.LIME
+        CanvasScreen.hit(c, bx - 50, byy - 50, 100f, 100f, false) { if (act.top === this) act.pop() }
     }
 
     private class Q(val name: String, val res: String, val rate: Int)

@@ -139,7 +139,7 @@ class PinScreen(a: MainActivity, private val u: Who.User, private var note: Stri
     private var remember = Pins.has(u.uuid)
     private val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "OK")
     private companion object { const val KW = 150f; const val KH = 96f; const val GAP = 16f }
-    private val x0 = 960f - (3 * KW + 2 * GAP) / 2; private val y0 = 400f
+    private val x0 get() = Kit.W / 2 - (3 * KW + 2 * GAP) / 2; private val y0 get() = Kit.H / 2 - 140f
 
     private fun type(d: String) { if (busy || digits.length >= 4) return; digits += d; note = ""; if (digits.length == 4) send() }
     private fun send() {
@@ -155,11 +155,11 @@ class PinScreen(a: MainActivity, private val u: Who.User, private var note: Stri
     override fun back(): Boolean { if (digits.isEmpty()) return false; digits = digits.dropLast(1); invalidate(); return true }
 
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
-        fun centre(t: String, y: Float, p: android.graphics.Paint) = c.drawText(t, 960f - p.measureText(t) / 2, y, p)
+        fun centre(t: String, y: Float, p: android.graphics.Paint) = c.drawText(t, Kit.W / 2 - p.measureText(t) / 2, y, p)
         centre("Enter the PIN for ${u.name}", 190f, Kit.title)
         centre(note.ifEmpty { "Use the arrows and OK, or the number keys" }, 250f, if (note.isEmpty()) Kit.bodyDim else Kit.body)
         for (i in 0 until 4) {
-            val x = 960f - 3 * 30f + i * 60f
+            val x = Kit.W / 2 - 3 * 30f + i * 60f
             Kit.fill.color = if (i < digits.length) Kit.TEXT else Kit.SURF2; c.drawCircle(x, 320f, 14f, Kit.fill)
         }
         keys.forEachIndexed { i, k ->

@@ -17,7 +17,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
     private fun read(x: Item) {
         if (x.summary.isEmpty()) return
         readTitle = if (x.isEpisode) "S${x.parentIndex} · E${x.index}   ${x.title}" else x.grandTitle.ifEmpty { x.title }
-        reading = Kit.para(x.summary, Kit.body, 1240, 400); readY.jump(0f); invalidate()
+        reading = Kit.para(x.summary, Kit.body, (minOf(1400f, Kit.W - 80f) - 160f).toInt(), 400); readY.jump(0f); invalidate()
     }
     private var seasons: List<Item> = emptyList(); private var season = 0; private val seaX = Glide()
     private val eps = Strip("", true); private val epCache = HashMap<String, List<Item>>()
@@ -157,24 +157,44 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
 
     private fun verName(m: Media) = (if (m.resolution == "4k") "4K" else m.resolution + if (m.resolution.all { c -> c.isDigit() }) "p" else "") + " " + m.videoCodec.uppercase()
     private val strips get() = listOf(if (it.isShow) eps else cast, like).filter { x -> x.items.isNotEmpty() }
-    private fun aimPage() { val l = strips; py.to = if (zone > 2 && l.size > 1) 548f + l[0].height - 330f else 0f }
+    private fun aimPage() {
+        if (Kit.portrait) {
+            if (free) return
+            // Upright: keep the row in use on screen, with the page top showing while on the buttons.
+            py.to = if (zone >= 2) (stripTops.getOrElse(zone - 2) { 0f } - Kit.H * .45f).coerceIn(0f, maxPy) else 0f
+            return
+        }
+        val l = strips; py.to = if (zone > 2 && l.size > 1) 548f + l[0].height - 330f else 0f
+    }
     private fun aimButtons() { var w = 0f; for (k in 0..btn.coerceAtMost(buttons.size - 1)) w += btnW(k) + 18; bx.to = (w - 1760f).coerceAtLeast(0f) }
     private fun btnW(k: Int): Float { val t = buttons[k].first; return if (!Opt.iconButtons) Kit.btn.measureText(t) + 56 else if (k == 0) Kit.btn.measureText(t) + 96 else 64f }
 
     /** Icon buttons: the first is a pill with its words, the rest round icons named when highlighted. */
-    private fun iconButton(c: Canvas, k: Int, t: String, x: Float, on: Boolean): Float {
+    private fun iconButton(c: Canvas, k: Int, t: String, x: Float, on: Boolean, by: Float = 440f): Float {
         val ic = iconFor(t)
         if (k == 0) {
             val w = btnW(0)
-            Kit.round(c, x, 440f, w, 64f, 32f, if (on) Kit.LIME else Kit.SURF2)
-            Icons.draw(c, ic, x + 36, 472f, if (on) Kit.INK else Kit.TEXT, .62f)
-            c.drawText(t, x + 62, 482f, if (on) Kit.btnOn else Kit.btn)
+            Kit.round(c, x, by, w, 64f, 32f, if (on) Kit.LIME else Kit.SURF2)
+            Icons.draw(c, ic, x + 36, by + 32, if (on) Kit.INK else Kit.TEXT, .62f)
+            c.drawText(t, x + 62, by + 42, if (on) Kit.btnOn else Kit.btn)
             return w
         }
-        Kit.fill.color = if (on) Kit.LIME else Kit.SURF2; c.drawCircle(x + 32, 472f, 32f, Kit.fill)
-        Icons.draw(c, ic, x + 32, 472f, if (on) Kit.INK else Kit.TEXT, .72f)
-        if (on) c.drawText(t, x + 32 - Kit.small.measureText(t) / 2, 534f, Kit.small)
+        Kit.fill.color = if (on) Kit.LIME else Kit.SURF2; c.drawCircle(x + 32, by + 32, 32f, Kit.fill)
+        Icons.draw(c, ic, x + 32, by + 32, if (on) Kit.INK else Kit.TEXT, .72f)
+        if (on) c.drawText(t, x + 32 - Kit.small.measureText(t) / 2, by + 94, Kit.small)
         return 64f
+    }
+    /** Short names under the round buttons on a phone. */
+    private fun shortName(t: String) = when {
+        t == "Mark as seen" -> "Seen"
+        t == "Mark not seen" -> "Not seen"
+        t == "Add to My list" -> "My list"
+        t == "Take off My list" -> "On my list"
+        t == "Find subtitles" -> "Find subs"
+        t == "Play from the start" || t == "From the start" -> "Restart"
+        t.startsWith("Your rating") -> "Rated"
+        t == "Another one" -> "Another"
+        else -> t.substringBefore("  ")
     }
     private fun iconFor(t: String) = when {
         t.startsWith("Play from") || t == "From the start" -> "Restart"
@@ -197,16 +217,19 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
     /** Seasons as a slim tab bar along the top. */
     private val tabInk = android.text.TextPaint(Kit.tabOn).apply { color = Kit.INK }
     private fun tabW(s: Item) = Kit.tab.measureText(seasonName(s)) + 40
+    /** Upright: where the seasons bar was drawn (page units, -1 = not shown) and how far it can slide. */
+    private var seaY = -1f; private var seaMax = 0f
     private fun drawSeasons(c: Canvas, dt: Float): Boolean {
         val busy = seaX.step(dt)
         var total = 8f; for (s in seasons) total += tabW(s) + 4
-        val bw = total.coerceAtMost(1920 - 2 * Kit.M)
+        val bw = total.coerceAtMost(Kit.W - 2 * Kit.M)
+        seaMax = (total - bw).coerceAtLeast(0f)
         Kit.round(c, Kit.M, 18f, bw, 54f, 27f, 0x99000000.toInt())
         c.save(); c.clipRect(Kit.M + 4, 18f, Kit.M + bw - 4, 72f)
         var sx = Kit.M + 4 - seaX.v
         seasons.forEachIndexed { k, s ->
             val w = tabW(s)
-            if (sx < 1920 && sx + w > 0) {
+            if (sx < Kit.W && sx + w > 0) {
                 val f = zone == 1 && k == season
                 CanvasScreen.hit(c, sx, 23f, w, 44f, false) { zone = 1; if (season != k) { season = k; seasonMoved() } }
                 if (f) Kit.round(c, sx, 23f, w, 44f, 22f, Kit.LIME)
@@ -219,51 +242,139 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
         return busy
     }
 
+    // ---- Touch (phones and tablets): the page and its rows follow the finger.
+    private val coast = Coast(); private var free = false; private var maxPy = 0f
+    private var stripTops = FloatArray(0); private var dragRow: Strip? = null
+    override fun drag(dx: Float, dy: Float, x: Float, y: Float): Boolean {
+        if (reading != null) return false
+        if (dy != 0f) { if (maxPy > 0f) { free = true; coast.v = 0f; py.jump((py.v - dy).coerceIn(0f, maxPy)) }; return Kit.portrait }
+        if (seaY >= 0f && y + py.v in seaY..seaY + 60f) { seaX.jump((seaX.v - dx).coerceIn(0f, seaMax)); return true }
+        if (dragRow == null) { val yy = y + py.v; val l = strips; dragRow = l.indices.firstOrNull { k -> yy >= stripTops.getOrElse(k) { 1e9f } && yy < stripTops.getOrElse(k) { 1e9f } + l[k].height }?.let { k -> l[k] } }
+        return dragRow?.drag(dx) ?: false
+    }
+    override fun fling(vx: Float, vy: Float, x: Float, y: Float) { if (vy != 0f) { free = true; coast.v = -vy } else dragRow?.fling(vx); dragRow = null }
+
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
-        var busy = art.draw(c, dt) or py.step(dt) or bx.step(dt)
+        // Upright on a phone: picture across the top, then title, words, buttons and rows in one column that scrolls.
+        val up = Kit.portrait
+        var busy = py.step(dt) or bx.step(dt) or coast.step(py, dt, maxPy)
+        val D = if (up) 450f else 0f
+        if (up) { c.save(); c.translate(0f, -py.v); busy = art.draw(c, dt) || busy; Kit.scrim(c, 648f); c.restore() } else busy = art.draw(c, dt) || busy
         c.save(); c.translate(0f, -py.v)
         val i = it
         val epFocus = i.isShow && zone == 2
         val e = if (epFocus) eps.current else null
-        c.drawText(Kit.cut(i.grandTitle.ifEmpty { i.title }, Kit.title, 1300f), Kit.M, 150f, Kit.title)
+        val wide = if (up) Kit.W - 2 * Kit.M else 1300f
+        c.drawText(Kit.cut(i.grandTitle.ifEmpty { i.title }, Kit.title, wide), Kit.M, 150f + D, Kit.title)
         val m = if (e != null) "S${e.parentIndex} · E${e.index}   ${e.title}" + (if (e.duration > 0) "   " + Kit.dur(e.duration) else "") + (if (e.aired.length == 10) "   " + e.aired.substring(8) + "/" + e.aired.substring(5, 7) + "/" + e.aired.substring(0, 4) else "") + ends(e)
         else Kit.meta(i) + ends(i) + tech()
-        c.drawText(Kit.cut(m, Kit.meta, 1400f), Kit.M, 206f, Kit.meta)
-        var y = 236f; var gy = 246f
+        c.drawText(Kit.cut(m, Kit.meta, if (up) wide else 1400f), Kit.M, 206f + D, Kit.meta)
+        var y = 236f + D; var gy = 246f + D
         // Scores sit on their own row under the date line, with the sites' badges.
         val scored = e == null && Kit.hasScores(i)
-        if (scored) { Kit.scoreRow(c, i, Kit.M, 224f); y = 276f; gy = 290f }
+        if (scored) { Kit.scoreRow(c, i, Kit.M, 224f + D); y = 276f + D; gy = 290f + D }
         val genred = e == null && (i.genres.isNotEmpty() || i.directors.isNotEmpty())
         if (genred) {
             val g = i.genres.take(4).joinToString(", ") + if (i.directors.isNotEmpty()) (if (i.genres.isNotEmpty()) "   ·   " else "") + "Directed by " + i.directors.take(2).joinToString(", ") else ""
-            c.drawText(Kit.cut(g, Kit.small, 1200f), Kit.M, gy, Kit.small); y = gy + 24
+            c.drawText(Kit.cut(g, Kit.small, if (up) wide else 1200f), Kit.M, gy, Kit.small); y = gy + 24
         }
         val src: Any = e ?: i
-        if (textFor !== src) { textFor = src; text = Kit.para((e ?: i).summary, Kit.body, 1080, if (scored && genred) 3 else 4) }
-        text?.let { t ->
-            if (zone == -1) { Kit.round(c, Kit.M - 18, y - 10, 1116f, t.height + 20f, 14f, Kit.SURF2) }
+        if (textFor !== src) { textFor = src; text = Kit.para((e ?: i).summary, Kit.body, Kit.TW.toInt(), if (up) 6 else if (scored && genred) 3 else 4) }
+        fun words(y: Float) = text?.let { t ->
+            val tw = if (up) Kit.TW + 36f else 1116f
+            if (zone == -1) { Kit.round(c, Kit.M - 18, y - 10, tw, t.height + 20f, 14f, Kit.SURF2) }
             c.save(); c.translate(Kit.M, y); t.draw(c); c.restore()
             if (cutOff) {
                 val src2 = e ?: i
-                CanvasScreen.hit(c, Kit.M - 18, y - 10, 1116f, t.height + 20f, false) { read(src2) }
-                if (zone == -1) c.drawText("OK to read it all", Kit.M + 1100 - Kit.small.measureText("OK to read it all"), y + t.height + 34, Kit.small)
+                CanvasScreen.hit(c, Kit.M - 18, y - 10, tw, t.height + 20f, false) { read(src2) }
+                if (zone == -1) { val h = if (up) "Tap to read it all" else "OK to read it all"; c.drawText(h, Kit.M + tw - 16 - Kit.small.measureText(h), y + t.height + 34, Kit.small) }
             }
         }
-        var x = Kit.M - bx.v
-        if (Opt.iconButtons) buttons.forEachIndexed { k, b -> val w = iconButton(c, k, b.first, x, zone == 0 && k == btn); CanvasScreen.hit(c, x, 430f, w, 84f) { zone = 0; btn = k }; x += w + 18 }
-        else buttons.forEachIndexed { k, b -> val w = Kit.pill(c, b.first, x, 440f, zone == 0 && k == btn); CanvasScreen.hit(c, x, 440f, w, 64f) { zone = 0; btn = k }; x += w + 18 }
-        if (i.isShow && seasons.size > 1) busy = drawSeasons(c, dt) || busy
+        if (!up) words(y)
         var sy = 548f
-        strips.forEachIndexed { k, st -> st.onPick = { j -> zone = 2 + k; aimPage(); st.select(j) }; if (sy - py.v < 1080) busy = st.draw(c, sy, zone == 2 + k, dt, now, true) || busy; sy += st.height }
+        if (!up) {
+            var x = Kit.M - bx.v
+            if (Opt.iconButtons) buttons.forEachIndexed { k, b -> val w = iconButton(c, k, b.first, x, zone == 0 && k == btn); CanvasScreen.hit(c, x, 430f, w, 84f) { zone = 0; btn = k }; x += w + 18 }
+            else buttons.forEachIndexed { k, b -> val w = Kit.pill(c, b.first, x, 440f, zone == 0 && k == btn); CanvasScreen.hit(c, x, 440f, w, 64f) { zone = 0; btn = k }; x += w + 18 }
+            if (i.isShow && seasons.size > 1) busy = drawSeasons(c, dt) || busy
+        } else {
+            // Phone upright: Play across the full width, the other buttons as round icons with their names under them,
+            // then the description, then what will play (picture, sound, subtitles) as lines to tap.
+            var by = maxOf(y + 20f, 300f + D)
+            val fw = Kit.W - 2 * Kit.M
+            buttons.firstOrNull()?.let { b ->
+                val on = zone == 0 && btn == 0
+                Kit.round(c, Kit.M, by, fw, 84f, 42f, Kit.LIME)
+                if (on && !App.touch) { Kit.ring.color = Kit.TEXT; c.drawRoundRect(Kit.M - 6, by - 6, Kit.M + fw + 6, by + 90, 48f, 48f, Kit.ring); Kit.ring.color = Kit.LIME }
+                val tw = Kit.btnOn.measureText(b.first)
+                Icons.draw(c, iconFor(b.first), Kit.M + fw / 2 - tw / 2 - 24, by + 42, Kit.INK, .7f)
+                c.drawText(b.first, Kit.M + fw / 2 - tw / 2 + 8, by + 52, Kit.btnOn)
+                CanvasScreen.hit(c, Kit.M, by, fw, 84f) { zone = 0; btn = 0 }
+            }
+            by += 120f
+            val lined = setOf("Audio", "Subtitles")
+            val rest = buttons.indices.drop(1).filter { k -> buttons[k].first !in lined && !buttons[k].first.startsWith("Version") }
+            val per = 5; val cell = fw / per
+            rest.forEachIndexed { n, k ->
+                if (n > 0 && n % per == 0) by += 150f
+                val cx = Kit.M + cell * (n % per) + cell / 2
+                val on = zone == 0 && btn == k && !App.touch
+                Kit.fill.color = if (on) Kit.LIME else Kit.SURF2; c.drawCircle(cx, by + 38, 38f, Kit.fill)
+                Icons.draw(c, iconFor(buttons[k].first), cx, by + 38, if (on) Kit.INK else Kit.TEXT, .8f)
+                val name = Kit.cut(shortName(buttons[k].first), Kit.small, cell - 6)
+                c.drawText(name, cx - Kit.small.measureText(name) / 2, by + 108, Kit.small)
+                CanvasScreen.hit(c, cx - cell / 2, by - 6, cell, 130f) { zone = 0; btn = k }
+            }
+            if (rest.isNotEmpty()) by += 150f
+            words(by + 10f)
+            by += (text?.height ?: 0) + 50f
+            // Picture / Sound / Subtitles: tap to change (the same choices as the buttons on a TV).
+            val f = full
+            if (f != null && !i.isShow) {
+                val m = f.media.getOrNull(media); val part = m?.parts?.firstOrNull()
+                val lines = ArrayList<Triple<String, String, String>>()
+                if (m != null) lines.add(Triple("Picture", verName(m), buttons.firstOrNull { b -> b.first.startsWith("Version") }?.first ?: ""))
+                part?.streams?.filter { st -> st.type == 2 }?.let { au -> if (au.isNotEmpty()) lines.add(Triple("Sound", (au.firstOrNull { st -> st.selected } ?: au[0]).display, "Audio")) }
+                part?.streams?.filter { st -> st.type == 3 }?.let { su -> lines.add(Triple("Subtitles", su.firstOrNull { st -> st.selected }?.let { st -> subName(st) } ?: "Off", if (su.isEmpty()) "" else "Subtitles")) }
+                for ((name, value, action) in lines) {
+                    c.drawText(name, Kit.M, by + 34, Kit.bodyDim)
+                    val vx = Kit.M + 220
+                    c.drawText(Kit.cut(value, Kit.body, Kit.W - Kit.M - vx), vx, by + 34, if (action.isNotEmpty()) Kit.body else Kit.bodyDim)
+                    if (action.isNotEmpty()) CanvasScreen.hit(c, Kit.M, by - 10, fw, 60f) { buttons.firstOrNull { b -> b.first == action }?.second?.invoke() }
+                    by += 60f
+                }
+                by += 20f
+            }
+            sy = by + 16f
+            if (i.isShow && seasons.size > 1) { c.save(); c.translate(0f, sy - 18f); busy = drawSeasons(c, dt) || busy; c.restore(); seaY = sy; sy += 80f } else seaY = -1f
+        }
+        val l = strips
+        if (stripTops.size != l.size) stripTops = FloatArray(l.size)
+        l.forEachIndexed { k, st -> stripTops[k] = sy; st.onPick = { j -> zone = 2 + k; aimPage(); st.select(j) }; if (sy - py.v < Kit.H && sy + st.height - py.v > 0) busy = st.draw(c, sy, zone == 2 + k, dt, now, true) || busy; sy += st.height }
+        maxPy = if (up) (sy + 60f - Kit.H).coerceAtLeast(0f) else 0f
         c.restore()
+        if (App.touch && reading == null) {
+            // Back arrow for touch screens, always at the top left; once the picture has scrolled away a slim bar with the title sits behind it.
+            if (Kit.portrait && py.v > 420f) {
+                Kit.fill.color = Kit.BG; c.drawRect(0f, 0f, Kit.W, 132f, Kit.fill)
+                val t = Kit.cut(it.grandTitle.ifEmpty { it.title }, Kit.tabOn, Kit.W - 2 * Kit.M - 160)
+                c.drawText(t, Kit.W / 2 - Kit.tabOn.measureText(t) / 2, 76f, Kit.tabOn)
+            }
+            val bx = Kit.M + 22; val byy = 66f
+            Kit.fill.color = 0x88000000.toInt(); c.drawCircle(bx, byy, 38f, Kit.fill)
+            Kit.ring.color = Kit.TEXT; Kit.ring.strokeWidth = 5f
+            c.drawLine(bx - 16, byy, bx + 16, byy, Kit.ring); c.drawLine(bx - 16, byy, bx - 2, byy - 14, Kit.ring); c.drawLine(bx - 16, byy, bx - 2, byy + 14, Kit.ring)
+            Kit.ring.color = Kit.LIME
+            CanvasScreen.hit(c, bx - 48, byy - 48, 96f, 96f, false) { if (act.top === this) act.pop() }
+        }
         reading?.let { r -> busy = readY.step(dt) || busy; drawReading(c, r) }
         return busy
     }
 
     private fun drawReading(c: Canvas, r: StaticLayout) {
-        Kit.fill.color = 0xD0000000.toInt(); c.drawRect(0f, 0f, 1920f, 1080f, Kit.fill)
-        CanvasScreen.hit(c, 0f, 0f, 1920f, 1080f, false) { reading = null }
-        val w = 1400f; val h = (r.height + 230f).coerceAtMost(940f); val x = (1920 - w) / 2; val y = (1080 - h) / 2
+        Kit.fill.color = 0xD0000000.toInt(); c.drawRect(0f, 0f, Kit.W, Kit.H, Kit.fill)
+        CanvasScreen.hit(c, 0f, 0f, Kit.W, Kit.H, false) { reading = null }
+        val w = minOf(1400f, Kit.W - 80f); val h = (r.height + 230f).coerceAtMost(minOf(940f, Kit.H - 160f)); val x = (Kit.W - w) / 2; val y = (Kit.H - h) / 2
         Kit.round(c, x, y, w, h, 24f, Kit.SURF)
         c.drawText(Kit.cut(readTitle, Kit.head, w - 140), x + 80, y + 86, Kit.head)
         val top = y + 120; val bottom = y + h - 70
@@ -284,9 +395,14 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
 
     /** "Season 2  6/10", or a tick once all are watched. */
     private fun seasonName(s: Item) = s.title + if (s.leafCount <= 0) "" else if (s.viewedLeafCount >= s.leafCount) "  ✓" else if (s.viewedLeafCount > 0) "  ${s.viewedLeafCount}/${s.leafCount}" else ""
-    private fun aimSeason() { var w = 0f; for (k in 0 until season) w += tabW(seasons[k]) + 4; seaX.to = (w - 900).coerceAtLeast(0f) }
+    private fun aimSeason() {
+        var w = 0f; for (k in 0 until season) w += tabW(seasons[k]) + 4
+        // Upright the bar is narrow, so the chosen season sits in the middle of it.
+        seaX.to = if (Kit.portrait) (w - (Kit.W - 2 * Kit.M) / 2 + (seasons.getOrNull(season)?.let { tabW(it) } ?: 0f) / 2).coerceAtLeast(0f) else (w - 900).coerceAtLeast(0f)
+    }
 
     override fun key(code: Int, ev: KeyEvent): Boolean {
+        if (code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT && free) { free = false; coast.v = 0f }
         val ok = isOk(code)
         reading?.let { r ->
             val max = (r.height - 600f).coerceAtLeast(0f)

@@ -48,7 +48,7 @@ class PhotoScreen(a: MainActivity, private val path: String, private val from: S
     }
 
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
-        Kit.fill.color = 0xFF000000.toInt(); c.drawRect(0f, 0f, 1920f, 1080f, Kit.fill)
+        Kit.fill.color = 0xFF000000.toInt(); c.drawRect(0f, 0f, Kit.W, Kit.H, Kit.fill)
         val i = items.getOrNull(at)
         if (i == null) { c.drawText(note, Kit.M, 560f, Kit.body); return false }
         val k = key(i)
@@ -70,10 +70,10 @@ class PhotoScreen(a: MainActivity, private val path: String, private val from: S
     }
 
     private fun fit(c: Canvas, p: Pic, a: Float) {
-        val s = minOf(1920f / p.bmp.width, 1080f / p.bmp.height)
+        val s = minOf(Kit.W / p.bmp.width, Kit.H / p.bmp.height)
         val w = p.bmp.width * s; val h = p.bmp.height * s
         Kit.pic.shader = null; Kit.pic.alpha = (a.coerceIn(0f, 1f) * 255).toInt()
-        Kit.rf.set((1920 - w) / 2, (1080 - h) / 2, (1920 + w) / 2, (1080 + h) / 2)
+        Kit.rf.set((Kit.W - w) / 2, (Kit.H - h) / 2, (Kit.W + w) / 2, (Kit.H + h) / 2)
         c.drawBitmap(p.bmp, null, Kit.rf, Kit.pic)
     }
 

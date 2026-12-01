@@ -185,7 +185,7 @@ class ShareScreen(a: MainActivity) : CanvasScreen(a) {
     override fun onShow() { super.onShow(); Share.serve(code) { note = "Sent. The other TV now has these settings."; invalidate() } }
     override fun destroy() { Share.stop() }
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
-        fun centre(t: String, y: Float, p: android.graphics.Paint) = c.drawText(t, 960f - p.measureText(t) / 2, y, p)
+        fun centre(t: String, y: Float, p: android.graphics.Paint) = c.drawText(t, Kit.W / 2 - p.measureText(t) / 2, y, p)
         centre("Send settings to another TV", 260f, Kit.title)
         centre("On the other TV: Settings, Customise, Get settings from another TV, and enter", 340f, Kit.bodyDim)
         centre(code, 560f, Kit.big)

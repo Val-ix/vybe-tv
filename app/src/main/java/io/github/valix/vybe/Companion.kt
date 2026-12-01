@@ -41,7 +41,7 @@ object Companion {
         machine = org.json.JSONObject(c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }).getJSONObject("MediaContainer").getString("machineIdentifier")
     } catch (_: Exception) {}
 
-    private val name get() = "Vybe (Fire TV)"
+    private val name get() = "Vybe (${Plex.device})"
 
     fun start(a: MainActivity) {
         act = a

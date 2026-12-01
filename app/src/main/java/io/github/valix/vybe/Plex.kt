@@ -88,7 +88,7 @@ class Item {
     val line2: String by lazy(LazyThreadSafetyMode.NONE) {
         if (yearLine && year > 0) return@lazy "$year"
         when (type) {
-            "episode" -> if (inShow) "Episode $index" + (if (duration > 0) " · " + Kit.dur(duration) else "") + (if (aired.length == 10) " · " + aired.substring(8) + "/" + aired.substring(5, 7) + "/" + aired.substring(2, 4) else "") else "S$parentIndex · E$index  $title"
+            "episode" -> if (inShow) "Episode $index" + (if (duration > 0) " · " + Kit.dur(duration) else "") + (if (aired.length == 10) " · " + aired.substring(8) + "/" + aired.substring(5, 7) + "/" + aired.substring(2, 4) else "") else if (App.phone) "S$parentIndex · E$index" else "S$parentIndex · E$index  $title"
             "person" -> contentRating
             "album" -> if (inShow) (if (year > 0) "$year" else "") else parentTitle
             "track" -> artist
@@ -138,11 +138,17 @@ object Plex {
         put("X-Plex-Product", "Vybe")
         put("X-Plex-Version", BuildConfig.VERSION_NAME)
         put("X-Plex-Platform", "Android")
-        put("X-Plex-Device", "Fire TV")
-        put("X-Plex-Device-Name", "Fire TV")
+        put("X-Plex-Device", device)
+        put("X-Plex-Device-Name", device)
         if (token.isNotEmpty()) put("X-Plex-Token", token)
     }
 
+    /** What Plex (and Tautulli) call this device: "Fire TV" on a TV, the phone's own name (e.g. "POCO F6") on a phone or tablet. */
+    val device: String by lazy {
+        if (!App.touch) "Fire TV"
+        else (try { android.provider.Settings.Global.getString(App.ctx.contentResolver, "device_name") } catch (_: Exception) { null })
+            ?.takeIf { it.isNotBlank() } ?: (android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() } + " " + android.os.Build.MODEL)
+    }
     fun enc(s: String): String = Uri.encode(s)
     /** An actor's titles: newest first, by release date, then year. */
     fun newestFirst(l: List<Item>) = l.sortedByDescending { it.aired.ifEmpty { if (it.year > 0) "${it.year}" else "" } }

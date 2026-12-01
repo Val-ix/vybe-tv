@@ -7,7 +7,7 @@
 
 # Vybe
 
-A fast, lightweight player for your Plex Media Server, for Android TV and Amazon Fire TV.
+A fast, lightweight player for your Plex Media Server, for Android TV, Amazon Fire TV, and Android phones and tablets.
 
 > **New:** Vybe is brand new and still being tested, so expect a few rough edges. Bug reports, ideas and feedback are very welcome: please [open an issue](../../issues).
 
@@ -30,6 +30,21 @@ Measured on a Fire TV Stick 4K Max:
 | ![Player controls](docs/screenshots/player.jpg) | ![Settings](docs/screenshots/settings.jpg) |
 | Player | Settings |
 
+## Works on
+
+Vybe needs **Android 9 or newer**.
+
+| Device | Works? |
+|---|---|
+| Amazon Fire TV Stick 4K Max, Fire TV Stick 4K (2nd gen), Fire TV Stick (3rd gen) and Lite, Fire TV Cube (2nd and 3rd gen) | Yes |
+| Older Fire TV sticks on Fire OS 6 (for example the 2018 Fire TV Stick 4K) | No, too old |
+| Fire TV Stick 4K Select (2025, Vega OS) | No, it isn't Android |
+| Chromecast with Google TV, Google TV Streamer, Nvidia Shield | Yes |
+| TVs and boxes with Android TV or Google TV (Sony, TCL, Hisense, Philips and others) | Yes |
+| **Android phones** | Yes: its own phone layout, with a tab bar, swipe scrolling and the phone's keyboard for search. Turns sideways to play. |
+| **Android tablets** | Yes: the TV-style layout, scaled to the screen, with touch. |
+| iPhone, iPad, Apple TV, Windows, Mac, and Samsung or LG TVs (Tizen, webOS) | No |
+
 ## Features
 
 - **Home**: Continue watching, plus rows like New, Just released, Top rated and genres for each library. Move, hide or add rows.
@@ -51,7 +66,8 @@ Measured on a Fire TV Stick 4K Max:
 - **Control from your phone**: Vybe shows up as a player in the Plex app's cast list on your home network. Pick something on the phone to play it on the TV, then pause, seek and skip from the phone.
 - **Plex Home users**: switch from the side menu, with a PIN pad for the remote. PINs can be remembered on the TV (encrypted), and the app can open as a chosen person automatically.
 - **Frame-rate matching** (optional): switches the TV to the film's frame rate, then back. On Fire TV it needs *Match Original Frame Rate* turned on in the Fire TV display settings.
-- **Mouse and touch**: click posters, buttons, settings and menus; the scroll wheel works like the arrow keys.
+- **Phones and tablets**: swipe to scroll, tap to open, hold for options. On an upright phone: the Vybe logo at the top, a tab bar along the bottom (Home, Search, Libraries, Settings), a phone-style film page, search with the phone's keyboard, and a full-screen sideways player with big touch controls.
+- **Mouse**: click posters, buttons, settings and menus; the scroll wheel works like the arrow keys.
 - **Settings in categories** down the left, with each setting explained on the right. Settings can be locked with a PIN, and each person can have their own.
 - **Customise**: text and poster size, what shows on posters, scores, background, banner size, start page, player buttons, jump lengths, screensaver, and your own rows built from filters (pin them to the side menu). Send your settings to another TV running Vybe.
 - **Stays connected**: keeps all of the server's addresses and switches if one stops answering; retries quietly while the server restarts. Choose between your own and shared servers.
@@ -66,9 +82,10 @@ Measured on a Fire TV Stick 4K Max:
 ## Install
 
 1. Download the latest `Vybe-*.apk` from [Releases](../../releases).
-2. Put it on the TV:
+2. Put it on your device:
    - **Fire TV:** use the *Downloader* app, or `adb install Vybe-*.apk` with ADB debugging turned on in Developer options.
    - **Android TV:** use any file manager that can install apps, or `adb install`.
+   - **Phone or tablet:** open the downloaded file and allow installs from your browser or file manager when asked.
 3. Open Vybe and choose how to connect:
    - **Sign in with Plex** (recommended): enter the code shown at plex.tv/link. Lists your own servers and any shared with you, and uses their secure addresses first.
    - **Find a server on this network**: for a server that lets the home network in without signing in (Plex's *List of IP addresses and networks that are allowed without auth* setting).

@@ -84,13 +84,13 @@ class LogScreen(a: MainActivity) : CanvasScreen(a) {
     private val mono = TextPaint(Kit.small).apply { typeface = Typeface.MONOSPACE; textSize = 19f; color = Kit.TEXT }
     private var page: StaticLayout = make()
     private val sy = Glide()
-    private fun make(): StaticLayout { val t = Logs.text().let { if (it.length > 120000) it.takeLast(120000) else it }; return StaticLayout.Builder.obtain(t, 0, t.length, mono, 1920 - 2 * Kit.M.toInt()).build() }
+    private fun make(): StaticLayout { val t = Logs.text().let { if (it.length > 120000) it.takeLast(120000) else it }; return StaticLayout.Builder.obtain(t, 0, t.length, mono, (Kit.W - 2 * Kit.M).toInt()).build() }
 
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
         val busy = sy.step(dt)
         c.drawText("Logs", Kit.M, 80f, Kit.title)
         c.drawText("Up and Down to scroll  ·  ☰ to delete them  ·  also in Android/data/io.github.valix.vybe/files/logs", Kit.M + Kit.title.measureText("Logs") + 30, 78f, Kit.small)
-        c.save(); c.clipRect(0f, 120f, 1920f, 1080f); c.translate(Kit.M, 130f - sy.v); page.draw(c); c.restore()
+        c.save(); c.clipRect(0f, 120f, Kit.W, Kit.H); c.translate(Kit.M, 130f - sy.v); page.draw(c); c.restore()
         return busy
     }
 

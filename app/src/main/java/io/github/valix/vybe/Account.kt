@@ -188,18 +188,20 @@ class ProfilesScreen(a: MainActivity, private val must: Boolean = false) : Canva
 
     /** Centre of person [i]: rows of up to five, each row centred on the screen. */
     private fun spot(i: Int): Pair<Float, Float> {
-        val row = i / PER; val inRow = minOf(PER, users.size - row * PER)
-        val x = 960f - (inRow - 1) * STEP / 2 + (i % PER) * STEP
-        val rows = (users.size + PER - 1) / PER
-        val y = 540f - (rows - 1) * ROW / 2 + row * ROW - 30f
+        // Narrow (upright) screens fit fewer people per row; everything centres on the screen's middle.
+        val per = ((Kit.W - 2 * Kit.M) / STEP).toInt().coerceIn(1, PER)
+        val row = i / per; val inRow = minOf(per, users.size - row * per)
+        val x = Kit.W / 2 - (inRow - 1) * STEP / 2 + (i % per) * STEP
+        val rows = (users.size + per - 1) / per
+        val y = Kit.H / 2 - (rows - 1) * ROW / 2 + row * ROW - 30f
         return x to y
     }
 
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
-        fun centre(t: String, y: Float, p: android.graphics.Paint, cx: Float = 960f) = c.drawText(t, cx - p.measureText(t) / 2, y, p)
-        val top = if (users.isEmpty()) 540f else spot(0).second - R - 130f
+        fun centre(t: String, y: Float, p: android.graphics.Paint, cx: Float = Kit.W / 2) = c.drawText(t, cx - p.measureText(t) / 2, y, p)
+        val top = if (users.isEmpty()) Kit.H / 2 else spot(0).second - R - 130f
         centre("Who's watching?", top, Kit.title)
-        val hint = note.ifEmpty { if (users.isEmpty()) "" else "OK to pick     ☰ for options" }
+        val hint = note.ifEmpty { if (users.isEmpty()) "" else if (App.touch) "Tap to pick     hold for options" else "OK to pick     ☰ for options" }
         centre(hint, top + 56f, Kit.bodyDim)
         users.forEachIndexed { i, u ->
             val (x, y) = spot(i); val on = i == sel
@@ -304,7 +306,7 @@ object Seerr {
 /** Search results from Seerr, for things Plex doesn't have. */
 class RequestScreen(a: MainActivity, private val q: String) : CanvasScreen(a) {
     private var hits: List<Seerr.Hit> = emptyList(); private var sel = 0; private var f = 1f; private var note = "Searching…"
-    private val art = Backdrop(this); private val sy = Glide(); private val cols = Kit.COLS; private val rowH = Kit.PH + 110f
+    private val art = Backdrop(this); private val sy = Glide(); private val cols get() = Kit.COLS; private val rowH = Kit.PH + 110f
     private var started = false
 
     override fun onShow() { super.onShow(); if (!started || hits.isEmpty()) { started = true; load() } }
@@ -351,10 +353,10 @@ class RequestScreen(a: MainActivity, private val q: String) : CanvasScreen(a) {
         c.drawText("Request", Kit.M, 92f, Kit.head)
         c.drawText(Kit.cut(note.ifEmpty { h!!.item.title + (if (h.state.isNotEmpty()) "   ·   " + h.state else "") }, Kit.bodyDim, 1300f), Kit.M + 170, 92f, Kit.bodyDim)
         h?.let { art.aim(it.item.artKey) }
-        c.save(); c.clipRect(0f, 130f, 1920f, 1080f)
+        c.save(); c.clipRect(0f, 130f, Kit.W, Kit.H)
         for (i in hits.indices) {
             val y = 160f + (i / cols) * rowH - sy.v
-            if (y > 1080 || y < -rowH) continue
+            if (y > Kit.H || y < -rowH) continue
             val x = Kit.M + (i % cols) * (Kit.PW + 24f)
             CanvasScreen.hit(c, x, y, Kit.PW.toFloat(), Kit.PH.toFloat()) { if (sel != i) { sel = i; f = 0f } }
             busy = Kit.card(c, hits[i].item, x, y, false, if (i == sel) f else 0f, true, now) || busy

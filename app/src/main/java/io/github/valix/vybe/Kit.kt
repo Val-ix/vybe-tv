@@ -12,7 +12,7 @@ import android.text.TextUtils
 import kotlin.math.abs
 import kotlin.math.exp
 
-/** Colours, sizes and drawing helpers. All sizes are on a 1920x1080 canvas. */
+/** Colours, sizes and drawing helpers. Sizes are on a canvas 1080 high (1080 wide when upright): Kit.W x Kit.H. */
 object Kit {
     val BG = Color.parseColor("#0B1113"); val SURF = Color.parseColor("#182226"); val SURF2 = Color.parseColor("#243237")
     val TEXT = Color.parseColor("#F1F5F3"); val DIM = Color.parseColor("#93A3A5"); var LIME = Color.parseColor("#B8F04A"); private set; val INK = Color.parseColor("#10180A")
@@ -20,15 +20,23 @@ object Kit {
     private val PS = App.prefs.getInt("posterSize", 1).coerceIn(0, 2)
     val PW = intArrayOf(196, 230, 270)[PS]; val PH = intArrayOf(294, 345, 405)[PS]; val WW = intArrayOf(354, 416, 488)[PS]; val WH = intArrayOf(199, 234, 275)[PS]
     /** Posters across a library page. */
-    val COLS = intArrayOf(8, 7, 6)[PS]
-    const val M = 72f
+    val COLS get() = ((W - 2 * M + 24) / (PW + 24)).toInt().coerceIn(2, intArrayOf(8, 7, 6)[PS] + 3)
+    /** The drawing area: 1920x1080 on a TV; on phones and tablets it follows the screen's shape (880 wide when upright on a phone, 1080 on a tablet). */
+    var W = 1920f; var H = 1080f
+    val portrait get() = H > W
+    /** Width for a paragraph of writing. */
+    val TW get() = minOf(1080f, W - 2 * M)
+    /** Side margin: narrower on an upright phone. */
+    val M get() = if (App.phone && H > W) 44f else 72f
 
     private val med = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     /** Text size (Settings → Customise): smaller, normal or larger. Needs a restart to change. */
-    private val TS = floatArrayOf(0.9f, 1f, 1.12f)[App.prefs.getInt("textSize", 1).coerceIn(0, 2)]
+    private val TS = floatArrayOf(0.9f, 1f, 1.12f)[App.prefs.getInt("textSize", 1).coerceIn(0, 2)] * (if (App.phone) 1.18f else 1f)
     private fun tp(size: Float, color: Int, face: Typeface = Typeface.DEFAULT) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size * TS; this.color = color; typeface = face }
     // Sized for reading from the sofa on a 1080p/4K TV.
     val title = tp(54f, TEXT, med); val titleDim = tp(54f, DIM, med); val head = tp(31f, TEXT, med); val headOn = tp(31f, INK, med); val body = tp(24f, TEXT); val bodyDim = tp(24f, DIM)
+    /** Row headings on touch screens: bold, a little bigger. */
+    val headBold = tp(33f, TEXT, Typeface.DEFAULT_BOLD)
     val label = tp(23f, TEXT); val small = tp(20f, DIM); val tab = tp(26f, DIM, med); val tabOn = tp(26f, TEXT, med); val btn = tp(25f, TEXT, med); val btnOn = tp(25f, INK, med)
     val badge = tp(20f, INK, med); val big = tp(110f, LIME, med); val meta = tp(24f, LIME, med)
 
@@ -159,6 +167,19 @@ object Kit {
         if (i.audienceImg != i.criticImg || i.audience != i.critic) one(i.audience, i.audienceImg, true)
         return x - x0
     }
+    /** Upright: darkens a full-width picture behind text (0..[h]) and fades its foot into the page, so the words stay readable. */
+    private val scrimPaint = Paint()
+    private var scrimH = -1f
+    fun scrim(c: Canvas, h: Float) {
+        if (scrimH != h) {
+            scrimH = h
+            val b = BG and 0xFFFFFF
+            scrimPaint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h, intArrayOf(0x66000000 or b, 0x99000000.toInt() or b, BG),
+                floatArrayOf(0f, .55f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        }
+        c.drawRect(0f, 0f, W, h, scrimPaint)
+        fill.color = BG; c.drawRect(0f, h, W, h + 4000f, fill)
+    }
     fun dur(ms: Long): String { val m = (ms / 60000).toInt(); return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" }
     fun clock(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); val h = s / 3600; return if (h > 0) String.format("%d:%02d:%02d", h, s / 60 % 60, s % 60) else String.format("%d:%02d", s / 60, s % 60) }
 
@@ -188,11 +209,31 @@ class Glide(var v: Float = 0f) {
     }
 }
 
+/** Touch: keeps a scroll moving after the finger lets go, slowing down like a phone list. */
+class Coast {
+    var v = 0f
+    /** Moves [g] on by this frame's share and slows; false once stopped or at an end. */
+    fun step(g: Glide, dt: Float, max: Float): Boolean {
+        if (v == 0f) return false
+        val n = (g.v + v * dt).coerceIn(0f, max.coerceAtLeast(0f))
+        if (n == g.v) { v = 0f; return false }
+        g.jump(n); v *= exp(-dt * 3.2f)
+        if (abs(v) < 40f) v = 0f
+        return true
+    }
+}
+
 /** A row of cards with its own scroll and focus animation. */
-class Strip(val title: String, var wide: Boolean, private val x0: Float = Kit.M) {
+class Strip(val title: String, var wide: Boolean, private val x0Fixed: Float? = null) {
+    private val x0 get() = x0Fixed ?: Kit.M
     var items: List<Item> = emptyList()
     var sel = 0; private var prev = -1; private var f = 1f
-    private val sx = Glide()
+    private val sx = Glide(); private val coast = Coast()
+    /** Scrolled by a finger: the row stays where it was left instead of following the highlight. */
+    private var free = false
+    private val maxX get() = (items.size * step - 24 - (Kit.W - x0 - Kit.M)).coerceAtLeast(0f)
+    fun drag(dx: Float): Boolean { if (items.isEmpty()) return false; free = true; coast.v = 0f; sx.jump((sx.v - dx).coerceIn(0f, maxX)); return true }
+    fun fling(vx: Float) { free = true; coast.v = -vx }
     private val cw get() = if (wide) Kit.WW else Kit.PW
     private val ch get() = if (wide) Kit.WH else if (items.firstOrNull()?.square == true) Kit.PW else Kit.PH
     private val step get() = cw + 24f
@@ -200,7 +241,7 @@ class Strip(val title: String, var wide: Boolean, private val x0: Float = Kit.M)
     var lines = 2
     /** Set by the page that owns this row: called with a card's number when it's clicked (focus the row and that card). */
     var onPick: ((Int) -> Unit)? = null
-    val height get() = 60f + ch + when (lines) { 0 -> 36f; 1 -> 70f; else -> 100f }
+    val height get() = 60f + ch + when (lines) { 0 -> 36f; 1 -> 70f; else -> 100f } + (if (App.phone) 56f else 0f)   // phones: more room between rows
     val current get() = items.getOrNull(sel)
 
     /** Swap in new items, staying on the same title when it is still there. */
@@ -208,24 +249,27 @@ class Strip(val title: String, var wide: Boolean, private val x0: Float = Kit.M)
         val id = if (keep) current?.id else null
         items = n
         sel = (if (id != null) n.indexOfFirst { it.id == id }.let { if (it >= 0) it else sel } else 0).coerceIn(0, (n.size - 1).coerceAtLeast(0))
+        if (!keep) { free = false; coast.v = 0f }
         prev = -1; aim(); if (!keep) sx.jump(sx.to)
     }
 
     fun select(i: Int) { if (i != sel) { prev = sel; sel = i; f = 0f; aim() } }
     fun refocus() { prev = -1; f = 0f }
     private fun aim() {
-        val max = (items.size * step - 24 - (1920 - x0 - Kit.M)).coerceAtLeast(0f)
-        sx.to = (sel * step - step * (if (wide) 1 else 2)).coerceIn(0f, max)
+        if (free) return
+        sx.to = (sel * step - step * (if (wide) 1 else 2)).coerceIn(0f, maxX)
     }
-    fun move(d: Int): Boolean { val t = sel + d; if (t !in items.indices) return false; select(t); return true }
+    fun move(d: Int): Boolean { val t = sel + d; if (t !in items.indices) return false; free = false; select(t); return true }
 
-    fun draw(c: Canvas, y: Float, focused: Boolean, dt: Float, now: Long, load: Boolean): Boolean {
-        var busy = sx.step(dt)
+    fun draw(c: Canvas, y: Float, focusedIn: Boolean, dt: Float, now: Long, load: Boolean): Boolean {
+        // Touch screens have no highlight to follow, so no focus box or zoom on the cards.
+        val focused = focusedIn && !App.touch
+        var busy = sx.step(dt) or coast.step(sx, dt, maxX)
         if (f < 1f) { f = (f + dt * 8).coerceAtMost(1f); busy = true }
-        if (title.isNotEmpty()) c.drawText(title, x0, y + 34, if (focused) Kit.head else Kit.tab)
+        if (title.isNotEmpty()) c.drawText(title, x0, y + 34, if (App.touch) Kit.headBold else if (focused) Kit.head else Kit.tab)
         val top = y + 60
         val a = ((sx.v - x0) / step).toInt().coerceAtLeast(0)
-        val b = ((sx.v + 1920 - x0) / step).toInt().coerceAtMost(items.size - 1)
+        val b = ((sx.v + Kit.W - x0) / step).toInt().coerceAtMost(items.size - 1)
         onPick?.let { p -> for (i in a..b) CanvasScreen.hit(c, x0 + i * step - sx.v, top, cw.toFloat(), ch.toFloat()) { p(i) } }
         for (i in a..b) if (!(focused && i == sel)) {
             if (Kit.card(c, items[i], x0 + i * step - sx.v, top, wide, if (focused && i == prev) 1 - f else 0f, load, now)) busy = true
@@ -251,7 +295,7 @@ class Backdrop(private val screen: CanvasScreen) {
         val p = if (want.isEmpty()) null else Img.peek(want)
         if (p !== cur && (p != null || Img.failed(want))) { old = cur; cur = p; a = 0f }
         if (a < 1f) a = (a + dt * 4.5f).coerceAtMost(1f) else old = null
-        val x = (1920 - Img.AW).toFloat()
+        val x = (Kit.W - Img.AW).toFloat()
         old?.let { Kit.pic.shader = null; Kit.pic.alpha = ((1 - a) * 255).toInt(); c.drawBitmap(it.bmp, x, 0f, Kit.pic) }
         cur?.let { Kit.pic.shader = null; Kit.pic.alpha = (a * 255).toInt(); c.drawBitmap(it.bmp, x, 0f, Kit.pic) }
         return a < 1f

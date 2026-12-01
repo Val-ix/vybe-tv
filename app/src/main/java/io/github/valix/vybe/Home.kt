@@ -53,7 +53,12 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
     private var live: List<Row> = emptyList()
     private var sel = 0                  // live.size = the buttons under the last row
     private var bi = 0; private var moving = false
-    private val sy = Glide()
+    private val sy = Glide(); private val coast = Coast()
+    /** Scrolled by a finger: the page stays where it was left until the arrow keys are used again. */
+    private var free = false; private var maxY = 0f
+    /** Where each row was last drawn (top, bottom), to find the row under a finger. */
+    private var rowTops = FloatArray(0); private var rowBottoms = FloatArray(0)
+    private var dragRow: Strip? = null
     private val back = Backdrop(s)
     private var at = 0L
     private var heroItem: Item? = null; private var heroTitle = ""; private var heroMeta = ""; private var heroText: StaticLayout? = null
@@ -151,7 +156,19 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
 
     override fun enter() { live.getOrNull(sel)?.strip?.refocus() }
 
+    override fun drag(dx: Float, dy: Float, x: Float, y: Float): Boolean {
+        if (moving || live.isEmpty()) return false
+        if (dy != 0f) { free = true; coast.v = 0f; sy.jump((sy.v - dy).coerceIn(0f, maxY)); return true }
+        if (dragRow == null) dragRow = rowTops.indices.firstOrNull { y >= rowTops[it] && y < rowBottoms[it] }?.let { live.getOrNull(it)?.strip }
+        return dragRow?.drag(dx) ?: false
+    }
+    override fun fling(vx: Float, vy: Float, x: Float, y: Float) {
+        if (vy != 0f) { free = true; coast.v = -vy } else dragRow?.fling(vx)
+        dragRow = null
+    }
+
     private fun aim() {
+        if (free) return
         var y = 0f; for (i in 0 until minOf(sel, live.size)) y += live[i].strip.height
         if (sel >= live.size && live.isNotEmpty()) y -= live.last().strip.height
         sy.to = y.coerceAtLeast(0f)
@@ -161,8 +178,8 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
         if (i === heroItem) return
         heroItem = i
         if (i == null) { heroText = null; return }
-        heroTitle = Kit.cut(i.line1, Kit.title, 1080f); heroMeta = Kit.meta(i)
-        heroText = Kit.para(i.summary, Kit.body, 960, if (Kit.hasScores(i)) 2 else 3)
+        heroTitle = Kit.cut(i.line1, Kit.title, Kit.TW); heroMeta = Kit.meta(i)
+        heroText = Kit.para(i.summary, Kit.body, minOf(960, (Kit.W - 2 * Kit.M).toInt()), if (Kit.hasScores(i)) 2 else 3)
         back.aim(i.artKey)
         App.ui.removeCallbacks(wake)
         if (moved && live.getOrNull(sel)?.cw == true) App.ui.postDelayed(wake, 900)
@@ -171,31 +188,43 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
 
     override fun draw(c: Canvas, dt: Float, now: Long, focused: Boolean): Boolean {
         hero((live.getOrNull(sel) ?: live.lastOrNull())?.strip?.current)
-        var busy = if (Opt.banner == 2) false else back.draw(c, dt)
-        val top = intArrayOf(440, 300, 110)[Opt.banner]
-        if (heroItem != null && Opt.banner < 2) {
+        // Upright on a phone the banner is part of the page and scrolls away with it.
+        val up = Kit.portrait
+        var busy = sy.step(dt) or coast.step(sy, dt, maxY)
+        val lift = if (up) sy.v else 0f
+        val bn = if (up && App.phone) 2 else Opt.banner   // upright phones go straight to the rows
+        val top = intArrayOf(440, 300, 110)[bn]
+        c.save(); c.translate(0f, -lift)
+        busy = (if (bn == 2) false else back.draw(c, dt)) || busy
+        if (up && bn < 2) Kit.scrim(c, top + 20f)
+        if (heroItem != null && bn < 2) {
             c.drawText(heroTitle, Kit.M, 212f, Kit.title)
             c.drawText(heroMeta, Kit.M, 266f, Kit.meta)
         }
-        if (heroItem != null && Opt.banner == 0) {
+        if (heroItem != null && bn == 0) {
             val hi = heroItem
             val sc = hi != null && Kit.hasScores(hi)
             if (sc) Kit.scoreRow(c, hi!!, Kit.M, 284f)
             heroText?.let { c.save(); c.translate(Kit.M, if (sc) 334f else 294f); it.draw(c); c.restore() }
         }
-        busy = sy.step(dt) || busy
-        c.save(); c.clipRect(0f, top.toFloat(), 1920f, 1080f)
+        c.restore()
+        c.save(); c.clipRect(0f, if (up) 0f else top.toFloat(), Kit.W, Kit.H)
         var y = top + 20f - sy.v
+        if (rowTops.size != live.size) { rowTops = FloatArray(live.size); rowBottoms = FloatArray(live.size) }
+        val y0 = y
         for (i in live.indices) {
             val st = live[i].strip; val h = st.height
-            if (y + h > top && y < 1080) {
+            rowTops[i] = y; rowBottoms[i] = y + h
+            if (y + h > (if (up) 0 else top) && y < Kit.H) {
                 st.onPick = { k -> sel = i; st.select(k) }
                 busy = st.draw(c, y, focused && i == sel, dt, now, true) || busy
                 if (moving && i == sel) { val w = Kit.head.measureText(st.title); c.drawText("↕  Up and Down move this row, OK when done", Kit.M + w + 30, y + 34, Kit.meta) }
-            } else if (y >= 1080 && y < 1500) for (k in 0 until minOf(6, st.items.size)) Img.prefetch(if (st.wide) st.items[k].wideKey else st.items[k].posterKey)
+            } else if (y >= Kit.H && y < Kit.H + 420) for (k in 0 until minOf(6, st.items.size)) Img.prefetch(if (st.wide) st.items[k].wideKey else st.items[k].posterKey)
             y += h
         }
-        if (live.isNotEmpty() && y < 1080) {
+        // How far a finger can scroll: to the buttons under the last row.
+        maxY = (y - y0 + 120f - (Kit.H - (if (up) 0f else top + 20f))).coerceAtLeast(0f)
+        if (live.isNotEmpty() && y < Kit.H) {
             var x = Kit.M
             for (k in actions.indices) {
                 val on = focused && sel == live.size && k == bi
@@ -206,10 +235,13 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
             }
         }
         c.restore()
+        // Upright, the page slides under the top bar, which gains a background as it does.
+        if (up && (sy.v > 0f || bn == 2)) { Kit.fill.color = (((if (bn == 2) 1f else (sy.v / 120f).coerceAtMost(1f)) * 255).toInt() shl 24) or (Kit.BG and 0xFFFFFF); c.drawRect(0f, 0f, Kit.W, 110f, Kit.fill) }
         return busy
     }
 
     override fun key(code: Int, ev: KeyEvent): Boolean {
+        if (code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT && free) { free = false; coast.v = 0f }
         if (moving) {
             when {
                 code == KeyEvent.KEYCODE_DPAD_UP -> shift(-1)

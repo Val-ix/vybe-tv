@@ -15,6 +15,9 @@ abstract class Body(val s: CanvasScreen) {
     open fun enter() {}
     /** The title in focus, for hold-OK. */
     open fun held(): Item? = null
+    /** Touch scrolling (see CanvasScreen.drag). */
+    open fun drag(dx: Float, dy: Float, x: Float, y: Float) = false
+    open fun fling(vx: Float, vy: Float, x: Float, y: Float) {}
 }
 
 /** Which libraries the side menu shows and in what order, saved per profile. Plex itself is not changed. */
@@ -35,7 +38,39 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
     private var plan = LibPlan(); private var moving = false
     private var cur = H; private var hover = H; private var open = false
     private val slide = Glide(); private val my = Glide()
-    private val body get() = tabs.getOrNull(cur)?.let { t -> t.body ?: t.make().also { t.body = it } }
+    private val body get() = libPage ?: tabs.getOrNull(cur)?.let { t -> t.body ?: t.make().also { t.body = it } }
+    /** Phones: the Libraries tab shows this list in the page instead of the side menu. */
+    private var libPage: Body? = null
+
+    /** Libraries, pinned rows and Playlists as a list to tap (phones). */
+    private inner class LibsBody : Body(this) {
+        private val sy = Glide(); private val coast = Coast(); private var maxY = 0f
+        private val rows get() = tabs.indices.filter { tabs[it].lib != null || tabs[it].pin.isNotEmpty() || tabs[it].name == "Playlists" }
+        override fun drag(dx: Float, dy: Float, x: Float, y: Float): Boolean { if (dy == 0f) return false; coast.v = 0f; sy.jump((sy.v - dy).coerceIn(0f, maxY)); return true }
+        override fun fling(vx: Float, vy: Float, x: Float, y: Float) { if (vy != 0f) coast.v = -vy }
+        override fun key(code: Int, ev: KeyEvent) = false
+        override fun draw(c: Canvas, dt: Float, now: Long, focused: Boolean): Boolean {
+            val busy = sy.step(dt) or coast.step(sy, dt, maxY)
+            c.save(); c.clipRect(0f, 104f, Kit.W, Kit.H)
+            c.drawText("Libraries", Kit.M, 170f - sy.v, Kit.headBold)
+            var y = 210f - sy.v; var lastLabel = ""
+            for (i in rows) {
+                val t = tabs[i]
+                val label = if (t.lib != null) "" else if (t.pin.isNotEmpty()) "PINNED" else ""
+                if (label.isNotEmpty() && label != lastLabel) { y += 30f; c.drawText(label, Kit.M, y + 20, Kit.small); y += 40f }
+                lastLabel = label
+                Kit.round(c, Kit.M, y, Kit.W - 2 * Kit.M, 104f, 22f, Kit.SURF)
+                Icons.draw(c, t.icon.ifEmpty { "List" }, Kit.M + 56, y + 52, Kit.LIME, .9f)
+                c.drawText(Kit.cut(t.name, Kit.tabOn, Kit.W - 2 * Kit.M - 180), Kit.M + 110, y + 62, Kit.tabOn)
+                c.drawText("›", Kit.W - Kit.M - 44, y + 64, Kit.tab)
+                CanvasScreen.hit(c, Kit.M, y, Kit.W - 2 * Kit.M, 104f, false) { libPage = null; go(i) }
+                y += 120f
+            }
+            c.restore()
+            maxY = (y + sy.v + 40f - Kit.H).coerceAtLeast(0f)
+            return busy
+        }
+    }
     private var error = ""
     private var noteOf: Item? = null; private var note = ""
     /** Refresh and Settings beside the clock: Up from the top of a page reaches them. -1 = not there. */
@@ -160,7 +195,7 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
 
     private fun pop() { if (music != Music.on) lay(sections); open = true; top = -1; moving = false; hover = cur; slide.to = 1f; follow(); invalidate() }
     private fun shut() { open = false; moving = false; slide.to = 0f; invalidate() }
-    private fun follow() { my.to = (ty(hover) - 700f).coerceIn(0f, (ty(tabs.size - 1) + IH + 130 - 1080f).coerceAtLeast(0f)) }
+    private fun follow() { my.to = (ty(hover) - 700f).coerceIn(0f, (ty(tabs.size - 1) + IH + 130 - Kit.H).coerceAtLeast(0f)) }
     private fun go(i: Int) {
         if (tabs[i].name == "Settings" && Lock.on) { Lock.check(act) { goNow(i) }; return }
         if (tabs[i].icon == "Avatar" && Lock.on && Lock.switchToo) { Lock.check(act) { goNow(i) }; return }
@@ -173,18 +208,56 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
     }
 
     private fun s0() = clickAreas.size
+    private val BAR = 150f
+    /** Bottom tab bar on upright phones: Home, Search, Libraries (opens the side menu), Settings. */
+    private fun drawBar(c: Canvas) {
+        val y0 = Kit.H - BAR
+        Kit.fill.color = PANEL; c.drawRect(0f, y0, Kit.W, Kit.H, Kit.fill)
+        Kit.fill.color = 0x22FFFFFF; c.drawRect(0f, y0, Kit.W, y0 + 2, Kit.fill)
+        val items = listOf("Home" to "Home", "Search" to "Search", "Libraries" to "List", "Settings" to "Gear")
+        val w = Kit.W / items.size
+        items.forEachIndexed { k, (name, icon) ->
+            val idx = tabs.indexOfFirst { it.name == name }
+            val here = if (name == "Libraries") libPage != null || tabs.getOrNull(cur)?.lib != null || tabs.getOrNull(cur)?.pin?.isNotEmpty() == true || tabs.getOrNull(cur)?.name == "Playlists" else idx == cur && libPage == null
+            val col = if (here) Kit.LIME else Kit.DIM
+            val cx = w * k + w / 2
+            Icons.draw(c, icon, cx, y0 + 52, col, .9f)
+            val p = if (here) Kit.small.also { it.color = Kit.LIME } else Kit.small
+            c.drawText(name, cx - p.measureText(name) / 2, y0 + 112, p); Kit.small.color = Kit.DIM
+            CanvasScreen.hit(c, w * k, y0, w, BAR, false) { top = -1; act.stopTyping(); if (open) shut(); if (name == "Libraries") { libPage = LibsBody(); invalidate() } else if (idx >= 0) { libPage = null; go(idx) } }
+        }
+    }
+    override fun drag(dx: Float, dy: Float, x: Float, y: Float) = !open && body?.drag(dx, dy, x, y) == true
+    override fun fling(vx: Float, vy: Float, x: Float, y: Float) { if (!open) body?.fling(vx, vy, x, y) }
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
         val n0 = s0()
+        // Phones held upright get a tab bar along the bottom; the page is drawn above it.
+        val bar = App.phone && Kit.portrait
+        val fullH = Kit.H
+        if (bar) { Kit.H = fullH - BAR; c.save(); c.clipRect(0f, 0f, Kit.W, Kit.H) }
         var busy = body?.draw(c, dt, now, !open && top < 0) ?: false
+        if (bar) { c.restore(); Kit.H = fullH }
         // Clicking on the page itself leaves the top icons.
         for (k in n0 until clickAreas.size) { val f0 = clickAreas[k].focus; clickAreas[k].focus = { top = -1; f0() } }
-        if (!open) CanvasScreen.hit(c, Kit.M - 20, 20f, 80f, 80f, false) { pop() }
         busy = slide.step(dt) or my.step(dt) || busy
+        if (bar) {
+            // Phones upright: logo on the left (Home), refresh and the person watching on the right; the phone's own clock is above.
+            Kit.fill.color = Kit.BG; c.drawRect(0f, 0f, Kit.W, 104f, Kit.fill)
+            Logo.full(c, Kit.M, 30f, 44f)
+            if (!open) CanvasScreen.hit(c, Kit.M - 10, 10f, 220f, 84f, false) { libPage = null; tabs.indexOfFirst { it.name == "Home" }.let { if (it >= 0) go(it) } }
+            val ax = Kit.W - Kit.M - 30; val ay = 52f
+            Avatar.draw(c, ax, ay, 30f, Kit.TEXT) { invalidate() }
+            if (!open) CanvasScreen.hit(c, ax - 44, ay - 44, 88f, 88f, false) { tabs.firstOrNull()?.press?.invoke() }
+            val rx = ax - 100
+            Icons.draw(c, "Refresh", rx, ay, Kit.DIM, .85f)
+            if (!open) CanvasScreen.hit(c, rx - 44, ay - 44, 88f, 88f, false) { (body as? HomeBody)?.freshen(); say("Refreshing") }
+        } else {
+        if (!open) CanvasScreen.hit(c, Kit.M - 20, 20f, 80f, 80f, false) { pop() }
         val name = tabs.getOrNull(cur)?.name ?: ""
         c.drawText("☰", Kit.M, 73f, Kit.tab); c.drawText(name, Kit.M + 52, 73f, Kit.tabOn)
         val cal = Calendar.getInstance()
         val clock = Kit.hm(cal)
-        val cx = 1920 - Kit.M - Kit.tabOn.measureText(clock)
+        val cx = Kit.W - Kit.M - Kit.tabOn.measureText(clock)
         c.drawText(clock, cx, 73f, Kit.tabOn)
         for (k in 0..1) {
             val x = cx - 60 - (1 - k) * 84f; val on = top == k && !open
@@ -197,16 +270,18 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
             if (m !== noteOf) { noteOf = m; note = Kit.cut("♪  ${m.title}", Kit.bodyDim, 640f) }
             c.drawText(note, cx - 250 - Kit.bodyDim.measureText(note), 72f, Kit.bodyDim)
         }
+        }
         if (error.isNotEmpty()) c.drawText(error, Kit.M, 560f, Kit.body)
+        if (bar) drawBar(c)
         val f = slide.v
         if (f > .01f) {
-            Kit.fill.color = ((f * 190).toInt() shl 24); c.drawRect(0f, 0f, 1920f, 1080f, Kit.fill)
-            if (open) CanvasScreen.hit(c, 0f, 0f, 1920f, 1080f, false) { shut() }
+            Kit.fill.color = ((f * 190).toInt() shl 24); c.drawRect(0f, 0f, Kit.W, Kit.H, Kit.fill)
+            if (open) CanvasScreen.hit(c, 0f, 0f, Kit.W, Kit.H, false) { shut() }
             c.save(); c.translate((f - 1) * (DW + 40), 0f)
-            Kit.fill.color = PANEL; c.drawRect(0f, 0f, DW, 1080f, Kit.fill)
-            if (open) CanvasScreen.hit(c, 0f, 0f, DW, 1080f, false) { }
+            Kit.fill.color = PANEL; c.drawRect(0f, 0f, DW, Kit.H, Kit.fill)
+            if (open) CanvasScreen.hit(c, 0f, 0f, DW, Kit.H, false) { }
             // soft edge instead of a hard line
-            for (k in 0 until 4) { Kit.fill.color = (0x16 - k * 5 shl 24); c.drawRect(DW + k * 8f, 0f, DW + k * 8f + 8, 1080f, Kit.fill) }
+            for (k in 0 until 4) { Kit.fill.color = (0x16 - k * 5 shl 24); c.drawRect(DW + k * 8f, 0f, DW + k * 8f + 8, Kit.H, Kit.fill) }
             Logo.full(c, Kit.M - 16, 52f, 38f)
             c.save(); c.clipRect(0f, 116f, DW, FOOT)
             val x0 = Kit.M - 24; val w = DW - x0 - 36
@@ -287,6 +362,15 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
         invalidate()
         if (top >= 0) { top = -1; body?.enter(); return true }
         if (moving) { moving = false; return true }
+        if (!open && App.phone && Kit.portrait) {
+            // Phones: Back goes library → Libraries list → Home → out, with no side menu.
+            if (body?.back() == true) return true
+            val t = tabs.getOrNull(cur)
+            if (libPage != null) { libPage = null; go(H); return true }
+            if (t != null && (t.lib != null || t.pin.isNotEmpty() || t.name == "Playlists")) { libPage = LibsBody(); return true }
+            if (cur != H) { go(H); return true }
+            return false
+        }
         if (!open) { if (body?.back() == true) return true; pop(); return true }
         if (cur != H) { go(H); return true }
         return false
@@ -299,7 +383,7 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
 class GridBody(s: CanvasScreen, private val title: String, private val section: Item?, private val fixed: String, private val topY: Float = 110f, private val list: String = "", m: Int = 0, private val photo: String = "") : Body(s) {
     /** 0 films and shows, 1 music, 2 pictures */
     private val mode = when (section?.type) { "artist" -> 1; "photo" -> 2; null -> m; else -> 0 }
-    private val cols = Kit.COLS; private val rowH = if (mode == 0) Kit.PH + 110f else Kit.PW + 110f; private val pageSize = 70
+    private val cols get() = Kit.COLS; private val rowH = if (mode == 0) Kit.PH + 110f else Kit.PW + 110f; private val pageSize = 70
     private var items = arrayOfNulls<Item>(0)
     private var loaded = false
     private val asked = HashSet<Int>()
@@ -408,8 +492,8 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
         // While a direction is held, cards fly past: don't fetch pictures nobody will see.
         val rush = now - lastMove < 130 && holding
         if (rush) { App.ui.removeCallbacks(nudge); App.ui.postDelayed(nudge, 150) }
-        c.save(); c.clipRect(0f, top - 25, 1920f, 1080f)
-        val a = ((sy.v + 24) / rowH).toInt().coerceAtLeast(0); val b = ((sy.v + 1080 - top) / rowH).toInt()
+        c.save(); c.clipRect(0f, top - 25, Kit.W, Kit.H)
+        val a = ((sy.v + 24) / rowH).toInt().coerceAtLeast(0); val b = ((sy.v + Kit.H - top) / rowH).toInt()
         for (r in a..b) for (k in 0 until cols) {
             val i = r * cols + k
             if (i >= items.size) break
@@ -447,11 +531,13 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
     private var holding = false
 
     private fun cell(c: Canvas, i: Int, top: Float, foc: Float, load: Boolean, now: Long): Boolean {
-        val x = Kit.M + (i % cols) * (Kit.PW + 24f); val y = top + (i / cols) * rowH - sy.v
+        val gap = if (cols > 1) ((Kit.W - 2 * Kit.M - cols * Kit.PW) / (cols - 1)).coerceIn(24f, 60f) else 24f
+        val x0 = maxOf(Kit.M, (Kit.W - cols * Kit.PW - (cols - 1) * gap) / 2)
+        val x = x0 + (i % cols) * (Kit.PW + gap); val y = top + (i / cols) * rowH - sy.v
         val it = items[i]
         CanvasScreen.hit(c, x, y, Kit.PW.toFloat(), (if (mode == 0) Kit.PH else Kit.PW).toFloat()) { zone = 1; if (sel != i) { prev = sel; sel = i; f = 0f } }
         if (it == null) { if (load) fetch(i / pageSize); Kit.round(c, x, y, Kit.PW.toFloat(), (if (mode == 0) Kit.PH else Kit.PW).toFloat(), 10f, if (foc > .5f) Kit.SURF2 else Kit.SURF); return false }
-        return Kit.card(c, it, x, y, false, foc, load, now)
+        return Kit.card(c, it, x, y, false, if (App.touch) 0f else foc, load, now)
     }
 
     private fun go(t: Int) {
@@ -460,7 +546,7 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
         if (n == sel) return
         prev = sel; sel = n; f = 0f
         val far = kotlin.math.abs(n - prev) > cols * 6
-        sy.to = ((sel / cols) * rowH - 20f).coerceIn(0f, (((items.size - 1) / cols + 1) * rowH - (1080 - topY - 96)).coerceAtLeast(0f))
+        sy.to = ((sel / cols) * rowH - 20f).coerceIn(0f, (((items.size - 1) / cols + 1) * rowH - (Kit.H - topY - 96)).coerceAtLeast(0f))
         if (far) sy.jump(sy.to)
     }
 
@@ -581,7 +667,7 @@ class SearchBody(s: CanvasScreen) : Body(s) {
     private val sy = Glide(); private var gen = 0; private var busyQ = false
     private val cols = 5; private val rowH = 455f
 
-    override fun enter() { inRes = false }
+    override fun enter() { inRes = false; if (App.touch && Kit.portrait) act.type(q) { t -> if (t != q) { q = t; run() } } }
     override fun held(): Item? = if (inRes) res.getOrNull(sel) else null
 
     private fun run() {
@@ -594,7 +680,42 @@ class SearchBody(s: CanvasScreen) : Body(s) {
         }
     }
 
+    // ---- Phones: a search box with the phone's keyboard, results three across underneath, scrolled by finger.
+    private val coast = Coast(); private var maxY = 0f
+    override fun drag(dx: Float, dy: Float, x: Float, y: Float): Boolean {
+        if (!App.touch || !Kit.portrait || dy == 0f) return false
+        act.stopTyping(); coast.v = 0f; sy.jump((sy.v - dy).coerceIn(0f, maxY)); return true
+    }
+    override fun fling(vx: Float, vy: Float, x: Float, y: Float) { if (App.touch && Kit.portrait && vy != 0f) coast.v = -vy }
+    private fun drawPhone(c: Canvas, dt: Float, now: Long): Boolean {
+        var busy = sy.step(dt) or coast.step(sy, dt, maxY)
+        val fw = Kit.W - 2 * Kit.M
+        Kit.round(c, Kit.M, 130f, fw, 84f, 42f, Kit.SURF)
+        Icons.draw(c, "Search", Kit.M + 46, 172f, Kit.DIM, .7f)
+        c.drawText(if (q.isEmpty()) "Films, shows or music" else Kit.cut(q, Kit.body, fw - 130), Kit.M + 90, 182f, if (q.isEmpty()) Kit.bodyDim else Kit.body)
+        CanvasScreen.hit(c, Kit.M, 130f, fw, 84f, false) { act.type(q) { t -> if (t != q) { q = t; run() } } }
+        val rq = "Request a film or show"
+        val rw = Kit.btn.measureText(rq) + 56
+        Kit.round(c, Kit.M, 236f, rw, 64f, 32f, Kit.SURF)
+        c.drawText(rq, Kit.M + 28, 278f, Kit.btn)
+        CanvasScreen.hit(c, Kit.M, 236f, rw, 64f, false) { if (q.trim().length < 2) s.say("Type its name first") else { act.stopTyping(); act.push(RequestScreen(act, q.trim())) } }
+        if (q.isNotEmpty() && res.isEmpty()) c.drawText(if (busyQ) "Searching…" else "Not in your library. Request it above.", Kit.M, 360f, Kit.bodyDim)
+        val step = Kit.PW + 24f; val per = ((fw + 24) / step).toInt().coerceAtLeast(2); val rh = Kit.PH + 110f
+        val top = 330f
+        c.save(); c.clipRect(0f, top, Kit.W, Kit.H)
+        res.forEachIndexed { i, it ->
+            val x = Kit.M + (i % per) * step; val y = top + 10 + (i / per) * rh - sy.v
+            if (y + rh < top || y > Kit.H) return@forEachIndexed
+            busy = Kit.card(c, it, x, y, false, 0f, true, now) || busy
+            CanvasScreen.hit(c, x, y, Kit.PW.toFloat(), Kit.PH + 80f) { act.stopTyping(); inRes = true; sel = i }
+        }
+        c.restore()
+        maxY = (((res.size + per - 1) / per) * rh + 40f - (Kit.H - top)).coerceAtLeast(0f)
+        return busy
+    }
+
     override fun draw(c: Canvas, dt: Float, now: Long, focused: Boolean): Boolean {
+        if (App.touch && Kit.portrait) return drawPhone(c, dt, now)
         var busy = sy.step(dt)
         if (f < 1f) { f = (f + dt * 8).coerceAtMost(1f); busy = true }
         c.drawText(if (q.isEmpty()) "Type a film, show or music" else Kit.cut(q, Kit.head, 400f) + "|", Kit.M, 190f, if (q.isEmpty()) Kit.bodyDim else Kit.head)
@@ -608,7 +729,7 @@ class SearchBody(s: CanvasScreen) : Body(s) {
             c.drawText(t, x + (w - p.measureText(t)) / 2, y + 41, p)
         }
         if (q.isNotEmpty() && res.isEmpty()) c.drawText(if (busyQ) "Searching…" else "Not in Plex. Request it with the button on the left.", 580f, 190f, Kit.bodyDim)
-        c.save(); c.clipRect(540f, 110f, 1920f, 1080f)
+        c.save(); c.clipRect(540f, 110f, Kit.W, Kit.H)
         val a = (sy.v / rowH).toInt().coerceAtLeast(0); val b = ((sy.v + 950) / rowH).toInt()
         for (r in a..b) for (n in 0 until cols) {
             val i = r * cols + n

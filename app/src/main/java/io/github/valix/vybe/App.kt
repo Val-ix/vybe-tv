@@ -22,6 +22,9 @@ class App : Application() {
 
     companion object {
         lateinit var ctx: Context
+        /** A phone or tablet rather than a TV: touch first, and bigger writing on phones. */
+        val touch by lazy { !ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK) }
+        val phone by lazy { touch && ctx.resources.configuration.smallestScreenWidthDp < 600 }
         lateinit var prefs: SharedPreferences
         val ui = Handler(Looper.getMainLooper())
 

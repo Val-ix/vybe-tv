@@ -363,12 +363,52 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
     private companion object { const val CX = 72f; const val CW = 380f; const val RX = 492f; const val RW = 900f; const val DX = 1432f; const val RH = 88f; const val TOP = 150f }
 
     private fun aim() {
+        if (narrow) { val n = if (zone == 0) cats.size else rowsNow.size + 4; val at = if (zone == 0) cat else sel
+            sy.to = (at * RH - Kit.H / 2 + 300).coerceIn(0f, (n * RH + 250 - Kit.H).coerceAtLeast(0f)); return }
         val n = rowsNow.size
-        sy.to = (sel * RH - 420f).coerceIn(0f, (n * RH + TOP + 40 - 1080f).coerceAtLeast(0f))
+        sy.to = (sel * RH - 420f).coerceIn(0f, (n * RH + TOP + 40 - Kit.H).coerceAtLeast(0f))
+    }
+
+    /** Upright phones: one pane at a time, the categories, then the chosen category full width with its explanation below. */
+    private val narrow get() = Kit.W < 1600f
+
+    private fun drawNarrow(c: Canvas, focused: Boolean) {
+        val x = Kit.M; val w = Kit.W - 2 * Kit.M
+        if (zone == 0) {
+            cats.forEachIndexed { i, (h, _) ->
+                val y = 140f + i * RH - sy.v; val on = focused && i == cat
+                CanvasScreen.hit(c, x, y, w, 76f) { if (cat != i) { selIn[cat] = sel; cat = i; sel = selIn[i] ?: 0 }; s.act.press(KeyEvent.KEYCODE_DPAD_CENTER) }
+                Kit.round(c, x, y, w, 76f, 16f, if (on) Kit.LIME else Kit.SURF)
+                c.drawText(h, x + 34, y + 48, if (on) Kit.btnOn else Kit.btn)
+                c.drawText("›", x + w - 50, y + 50, if (on) Kit.btnOn else Kit.bodyDim)
+            }
+            return
+        }
+        CanvasScreen.hit(c, x - 20, 100f - sy.v, w, 70f) { zone = 0; sy.jump(0f) }
+        c.drawText("‹  " + cats[cat].first, x, 150f - sy.v, Kit.head)
+        var bottom = 0f
+        rowsNow.forEachIndexed { i, o ->
+            val y = 190f + i * RH - sy.v; val on = focused && i == sel; bottom = y + RH
+            if (y < -RH || y > Kit.H) return@forEachIndexed
+            CanvasScreen.hit(c, x, y, w, 76f) { sel = i }
+            Kit.round(c, x, y, w, 76f, 16f, if (on) Kit.LIME else Kit.SURF)
+            val v = Kit.cut(o.value(), Kit.btn, w * 0.42f)
+            val vw = (if (on) Kit.btnOn else Kit.bodyDim).measureText(v)
+            c.drawText(Kit.cut(o.name, Kit.btn, w - 68 - vw - 24), x + 34, y + 48, if (on) Kit.btnOn else Kit.btn)
+            c.drawText(v, x + w - 34 - vw, y + 48, if (on) Kit.btnOn else Kit.bodyDim)
+        }
+        val d = about[rowsNow.getOrNull(sel)?.name ?: ""] ?: ""
+        if (focused && d.isNotEmpty()) {
+            if (descFor != "n" + sel + cat) { descFor = "n" + sel + cat; desc = Kit.para(d, Kit.bodyDim, w.toInt(), 8); descHead = null }
+            var y = bottom + 30f
+            Kit.fill.color = Kit.LIME; c.drawRoundRect(x, y, x + 40, y + 5, 3f, 3f, Kit.fill); y += 30
+            desc?.let { c.save(); c.translate(x, y); it.draw(c); c.restore() }
+        }
     }
 
     override fun draw(c: Canvas, dt: Float, now: Long, focused: Boolean): Boolean {
         val busy = sy.step(dt)
+        if (narrow) { c.save(); c.clipRect(0f, 110f, Kit.W, Kit.H); drawNarrow(c, focused); c.restore(); return busy }
         // Categories
         cats.forEachIndexed { i, (h, _) ->
             val y = 140f + i * 72f; val on = focused && zone == 0 && i == cat; val here = i == cat
@@ -377,11 +417,11 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
             c.drawText(h, CX + 20, y + 40, if (on) Kit.btnOn else if (here) Kit.tabOn else Kit.tab)
         }
         // That category's settings
-        c.save(); c.clipRect(RX - 20, 110f, DX - 20, 1080f)
+        c.save(); c.clipRect(RX - 20, 110f, DX - 20, Kit.H)
         c.drawText(cats[cat].first.uppercase(), RX + 4, TOP - 14 - sy.v, Kit.small)
         rowsNow.forEachIndexed { i, o ->
             val y = TOP + i * RH - sy.v; val on = focused && zone == 1 && i == sel
-            if (y < 30 || y > 1080) return@forEachIndexed
+            if (y < 30 || y > Kit.H) return@forEachIndexed
             CanvasScreen.hit(c, RX, y, RW, 76f) { zone = 1; sel = i }
             Kit.round(c, RX, y, RW, 76f, 16f, if (on) Kit.LIME else Kit.SURF)
             val v = Kit.cut(o.value(), Kit.btn, 360f)
@@ -405,19 +445,19 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         return busy
     }
 
-    override fun back(): Boolean { if (zone == 1) { zone = 0; s.invalidate(); return true }; return false }
+    override fun back(): Boolean { if (zone == 1) { zone = 0; if (narrow) { sy.jump(0f); aim() }; s.invalidate(); return true }; return false }
 
     override fun key(code: Int, ev: KeyEvent): Boolean {
         if (zone == 0) when (code) {
             KeyEvent.KEYCODE_DPAD_UP -> if (cat > 0) { selIn[cat] = sel; cat--; sel = selIn[cat] ?: 0; sy.jump(0f); aim() } else return false
             KeyEvent.KEYCODE_DPAD_DOWN -> if (cat < cats.size - 1) { selIn[cat] = sel; cat++; sel = selIn[cat] ?: 0; sy.jump(0f); aim() }
             KeyEvent.KEYCODE_DPAD_LEFT -> return false
-            KeyEvent.KEYCODE_DPAD_RIGHT -> zone = 1
-            else -> { if (!CanvasScreen.isOk(code)) return false; if (ev.repeatCount == 0) { if (rowsNow.size == 1 && cats[cat].first == "About") rowsNow[0].press() else zone = 1 } }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> { zone = 1; if (narrow) { sy.jump(0f); aim() } }
+            else -> { if (!CanvasScreen.isOk(code)) return false; if (ev.repeatCount == 0) { if (rowsNow.size == 1 && cats[cat].first == "About") rowsNow[0].press() else { zone = 1; if (narrow) { sy.jump(0f); aim() } } } }
         } else when (code) {
             KeyEvent.KEYCODE_DPAD_UP -> if (sel > 0) sel-- else return false
             KeyEvent.KEYCODE_DPAD_DOWN -> if (sel < rowsNow.size - 1) sel++
-            KeyEvent.KEYCODE_DPAD_LEFT -> zone = 0
+            KeyEvent.KEYCODE_DPAD_LEFT -> { zone = 0; if (narrow) { sy.jump(0f); aim() } }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {}
             else -> { if (!CanvasScreen.isOk(code)) return false; if (ev.repeatCount == 0) rowsNow[sel].press() }
         }
@@ -438,25 +478,15 @@ class AboutScreen(a: MainActivity) : CanvasScreen(a) {
         "While playing: Left/Right seek, Down for the control bar, Down again for chapters, Down again for the cast, ☰ for everything else.")
     /** Only what is new in this version. */
     private val news = listOf(
-        "Night mode evens out the sound, so loud bangs don't wake the house and quiet talk is easier to hear. Turn it on from the Sound button while playing, or in Settings.",
-        "Clearer voices lifts the range where speech sits, so dialogue stands out from music and effects. Also on the Sound button.",
-        "Playback speed, from 0.75× to 2×: More, then Speed, while playing.",
-        "Show pages play the show's theme tune quietly, when the server has one. Settings can turn it off.",
-        "Now Playing shows a song's words beside the queue, in time with the song when the server has timed words.",
-        "A new Customise section in Settings: text and poster size, what shows on posters, background, Home banner, start page, subtitle look, preferred languages, player buttons, jump size, the ☰ button, and the screensaver.",
-        "Build your own Home rows (Add a row, Build your own row) from a library, genre, length, quality and order, and pin any row to the side menu (☰ on the row).",
-        "Each Home row can show posters or wide pictures (☰ on the row).",
-        "Skip intros can be set for each show: More, Skip intros for this show.",
-        "Rate films and shows from their page (Rate), saved to Plex.",
-        "Control from your phone: Vybe shows as a player in the Plex app's cast list.",
-        "Lock Settings with a PIN (People), optionally Switch user too.",
-        "Choose which Plex server to use (Server), including ones shared with you.",
-        "If the server's usual address stops answering, Vybe switches to another of its addresses by itself, and keeps retrying quietly when the server is restarting.",
-        "Dolby and DTS can be decoded on the stick for soundbars that struggle (Subtitles & sound).",
-        "Settings are now in categories down the left, with each category's settings beside them, so there's far less scrolling.",
-        "Long descriptions on film, show and episode pages open in full in the middle of the screen: press Up from the buttons and OK, or click the text.",
-        "Each person on your Plex Home can keep their own settings, and settings can be copied to another TV with a code.")
-    private val texts = news.map { Kit.para(it, Kit.body, 1640, 4) }
+        "Vybe now works on Android phones and tablets as well as TVs: swipe to scroll, tap to open, hold for options.",
+        "Phones held upright get their own layout: the Vybe logo at the top, a tab bar along the bottom (Home, Search, Libraries, Settings), bigger posters and more space between rows.",
+        "Film and show pages on phones: a full-width Play button, round buttons for Trailer, Rate, Seen, My list and Find subs, and Picture, Sound and Subtitles lines to tap.",
+        "Search on phones uses the phone's own keyboard, with results as you type.",
+        "The player turns sideways on phones and has big Play/Pause, jump back/forward and close buttons; tap the picture to show or hide them.",
+        "Films that the device can't open as they are (for example some MKV files) now switch to the server's converted version after a few seconds, instead of waiting forever.",
+        "\"Waking the disk\" only shows while the server's disk really is starting up.",
+        "Plex and Tautulli now show the phone's own name instead of \"Fire TV\".")
+    private val texts = news.map { Kit.para(it, Kit.body, minOf(1640, (Kit.W - 2 * Kit.M).toInt()), 4) }
     private val sy = Glide()
     private val tall: Float
     init { var y = 230f + help.size * 50f + 70; for (t in texts) y += t.height + 24; tall = y + 40 }
@@ -465,9 +495,9 @@ class AboutScreen(a: MainActivity) : CanvasScreen(a) {
         // Name and version stay put; everything under them scrolls.
         val lw = Logo.full(c, Kit.M, 98f, 54f)
         c.drawText(BuildConfig.VERSION_NAME, Kit.M + lw + 26, 152f, Kit.titleDim)
-        if (sy.v > 4f) { Kit.fill.color = 0x22FFFFFF; c.drawRect(Kit.M, 186f, 1920 - Kit.M, 188f, Kit.fill) }
-        c.save(); c.clipRect(0f, 190f, 1920f, 1080f); c.translate(0f, -sy.v)
-        help.forEachIndexed { i, l -> c.drawText(Kit.cut(l, Kit.body, 1920 - 2 * Kit.M), Kit.M, 230f + i * 50, if (l == "Remote") Kit.head else Kit.body) }
+        if (sy.v > 4f) { Kit.fill.color = 0x22FFFFFF; c.drawRect(Kit.M, 186f, Kit.W - Kit.M, 188f, Kit.fill) }
+        c.save(); c.clipRect(0f, 190f, Kit.W, Kit.H); c.translate(0f, -sy.v)
+        help.forEachIndexed { i, l -> c.drawText(Kit.cut(l, Kit.body, Kit.W - 2 * Kit.M), Kit.M, 230f + i * 50, if (l == "Remote") Kit.head else Kit.body) }
         var y = 230f + help.size * 50f + 20
         c.drawText("What's new in ${BuildConfig.VERSION_NAME}", Kit.M, y, Kit.head); y += 50
         texts.forEach { t ->
@@ -476,11 +506,11 @@ class AboutScreen(a: MainActivity) : CanvasScreen(a) {
             y += t.height + 24
         }
         c.restore()
-        if (sy.to < tall - 1080) c.drawText("▼", 1920 - Kit.M - 20, 1040f, Kit.meta)
+        if (sy.to < tall - Kit.H) c.drawText("▼", Kit.W - Kit.M - 20, Kit.H - 40f, Kit.meta)
         return busy
     }
     override fun key(code: Int, ev: KeyEvent): Boolean {
-        val max = (tall - 1080).coerceAtLeast(0f)
+        val max = (tall - Kit.H).coerceAtLeast(0f)
         when (code) {
             KeyEvent.KEYCODE_DPAD_DOWN -> sy.to = (sy.to + 240).coerceAtMost(max)
             KeyEvent.KEYCODE_DPAD_UP -> sy.to = (sy.to - 240).coerceAtLeast(0f)

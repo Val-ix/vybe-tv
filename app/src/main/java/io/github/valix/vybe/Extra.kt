@@ -139,7 +139,7 @@ object Door {
         val b = bmp
         var w = 520f; var h = 0f
         if (b != null) { val k = minOf(560f / b.width, 620f / b.height); w = maxOf(520f, b.width * k + 40); h = b.height * k }
-        val x = 1920 - Kit.M - w; val y = 60f
+        val x = Kit.W - Kit.M - w; val y = 60f
         Kit.round(c, x, y, w, 96f + (if (b != null) h + 20 else 0f), 24f, Kit.SURF2)
         Kit.fill.color = Kit.LIME; c.drawCircle(x + 46, y + 48, 13f, Kit.fill)
         c.drawText("Someone's at the door", x + 78, y + 59, Kit.head)

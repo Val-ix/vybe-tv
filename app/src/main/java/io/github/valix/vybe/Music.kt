@@ -250,8 +250,8 @@ class NowPlayingScreen(a: MainActivity) : CanvasScreen(a) {
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
         val i = Music.now ?: return false
         if (i !== shown) {
-            shown = i; t1 = Kit.cut(i.title, Kit.title, 1080f); t2 = Kit.cut(i.artist, Kit.head, 1080f)
-            t3 = Kit.cut(i.parentTitle + if (i.year > 0) "  ·  ${i.year}" else "", Kit.bodyDim, 1080f)
+            shown = i; t1 = Kit.cut(i.title, Kit.title, Kit.TW); t2 = Kit.cut(i.artist, Kit.head, Kit.TW)
+            t3 = Kit.cut(i.parentTitle + if (i.year > 0) "  ·  ${i.year}" else "", Kit.bodyDim, Kit.TW)
             val p = i.thumb.ifEmpty { i.parentThumb.ifEmpty { i.grandThumb } }
             cover = if (p.isEmpty()) "" else Img.key(p, 560, 560); small = if (p.isEmpty()) "" else Img.key(p, 360, 360)
             back.aim(i.artKey, 0)
@@ -277,7 +277,7 @@ class NowPlayingScreen(a: MainActivity) : CanvasScreen(a) {
         val cur = Music.q.getOrNull(Music.at)
         if (Opt.lyrics && cur != null) Lyrics.load(cur.id) { invalidate() }
         if (Opt.lyrics && cur != null && Lyrics.forId == cur.id && Lyrics.lines.isNotEmpty() && now - moved > 8000) { words(c); return busy }
-        c.save(); c.clipRect(680f, 490f, 1920f, 1080f)
+        c.save(); c.clipRect(680f, 490f, Kit.W, Kit.H)
         val a = (sy.v / RH).toInt().coerceAtLeast(0)
         for (k in a..minOf(a + 10, Music.q.size - 1)) {
             val y = 500f + k * RH - sy.v; val on = k == sel; val x = Music.q[k]
@@ -295,7 +295,7 @@ class NowPlayingScreen(a: MainActivity) : CanvasScreen(a) {
     /** The words: the line being sung in the highlight colour with a few either side, or the whole text drifting with the song. */
     private fun words(c: Canvas) {
         val l = Lyrics.lines
-        c.save(); c.clipRect(680f, 480f, 1920f, 1080f)
+        c.save(); c.clipRect(680f, 480f, Kit.W, Kit.H)
         if (Lyrics.synced) {
             val k = l.indexOfLast { it.at <= Music.pos }.coerceAtLeast(0)
             for (j in -3..5) {
@@ -320,7 +320,7 @@ class NowPlayingScreen(a: MainActivity) : CanvasScreen(a) {
 
     /** Left alone: a dark screen whose picture moves about, so nothing is burnt into the TV. */
     private fun rest(c: Canvas, now: Long) {
-        Kit.fill.color = 0xFF000000.toInt(); c.drawRect(0f, 0f, 1920f, 1080f, Kit.fill)
+        Kit.fill.color = 0xFF000000.toInt(); c.drawRect(0f, 0f, Kit.W, Kit.H, Kit.fill)
         val n = (now / 40000).toInt()
         val x = 90f + (n * 617) % 1000; val y = 110f + (n * 283) % 440
         pic(c, small, x, y, 360f)
@@ -420,7 +420,7 @@ class TracksScreen(a: MainActivity, private val it: Item) : CanvasScreen(a) {
         if (it.parentTitle.isNotEmpty()) { c.drawText(Kit.cut(it.parentTitle, Kit.meta, 440f), Kit.M, y, Kit.meta); y += 42 }
         c.drawText(sub, Kit.M, y, Kit.bodyDim); y += 30
         for (k in btns.indices) { val on = !inList && k == b; Kit.round(c, Kit.M, y, 440f, 64f, 32f, if (on) Kit.LIME else Kit.SURF); c.drawText(btns[k].first, Kit.M + 32, y + 42, if (on) Kit.btnOn else Kit.btn); y += 76 }
-        c.save(); c.clipRect(560f, 50f, 1920f, 1080f)
+        c.save(); c.clipRect(560f, 50f, Kit.W, Kit.H)
         val a = (sy.v / RH).toInt().coerceAtLeast(0)
         val cur = Music.now?.id
         for (k in a..minOf(a + 15, tracks.size - 1)) {
@@ -482,7 +482,7 @@ class ArtistScreen(a: MainActivity, private var it: Item) : CanvasScreen(a) {
 
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
         val busy = back.draw(c, dt)
-        c.drawText(Kit.cut(it.title, Kit.title, 1080f), Kit.M, 150f, Kit.title)
+        c.drawText(Kit.cut(it.title, Kit.title, Kit.TW), Kit.M, 150f, Kit.title)
         c.drawText(count, Kit.M, 204f, Kit.meta)
         bio?.let { c.save(); c.translate(Kit.M, 232f); it.draw(c); c.restore() }
         var x = Kit.M
