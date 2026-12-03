@@ -59,14 +59,26 @@ Vybe needs **Android 9 or newer**.
   - Playback speed (0.75× to 2×).
   - **Night mode** (evens out loud bangs against quiet talk) and **Clearer voices**.
   - Dolby and DTS sent to your TV or soundbar, or decoded on the device if your soundbar struggles.
-- **Music**: artists, albums and playlists (big playlists shuffle across the whole list), with a now-playing screen.
-- **Photos**: viewer and slideshow.
+- **Music**:
+  - A home page with the server's own rows (Recently played, More by…, decades, ones you haven't played for a while), plus Artists, Albums, Playlists and Shuffle everything.
+  - Artists, albums and playlists (big playlists shuffle across the whole list), with a now-playing screen that shows what's next and the time left.
+  - **Artist radio**: an artist mixed with the similar artists in your library. Artist pages show similar artists and music videos.
+  - **Love** a song (saved to Plex as a rating, so your ❤️ playlists fill themselves).
+  - **Songs that sound like this** and **Sonic adventure** (a path of songs from one sound to another), when the server has done Plex's sonic analysis.
+  - Even volume between songs (from Plex's loudness analysis) and an optional fade between songs.
+- **Photos**:
+  - Pictures in their own shape, row by row. Views: **Timeline** (by month, with the years to jump to), **Folders**, **Favourites** (saved to Plex) and **On this day** (also as a Home row).
+  - Viewer: zoom in and move about, details (date, size, camera, lens, settings), a strip of the pictures either side, turn a picture. On phones: pinch to zoom, double tap, swipe.
+  - Slideshows with a slow pan and zoom, a choice of transitions, music from your library, and videos played along the way.
+  - Lock private picture libraries with the Settings PIN.
+  - A screensaver of your pictures for Android TV boxes that let you choose one (Fire TV only allows Amazon's).
 - **Show pages**: the theme tune plays quietly; long descriptions open in a reader; rate films and shows with stars (saved to Plex).
 - **Music**: song words in Now Playing, timed when the server has synced lyrics.
+- **Links**: `vybe://play/<id>`, `vybe://open/<id>` and `vybe://lib/<library number>` start or open things from Home Assistant or adb.
 - **Control from your phone**: Vybe shows up as a player in the Plex app's cast list on your home network. Pick something on the phone to play it on the TV, then pause, seek and skip from the phone.
 - **Plex Home users**: switch from the side menu, with a PIN pad for the remote. PINs can be remembered on the TV (encrypted), and the app can open as a chosen person automatically.
 - **Frame-rate matching** (optional): switches the TV to the film's frame rate, then back. On Fire TV it needs *Match Original Frame Rate* turned on in the Fire TV display settings.
-- **Phones and tablets**: swipe to scroll, tap to open, hold for options. On an upright phone: the Vybe logo at the top, a tab bar along the bottom (Home, Search, Libraries, Settings), a phone-style film page, search with the phone's keyboard, and a full-screen sideways player with big touch controls.
+- **Phones and tablets**: swipe to scroll, tap to open, hold for options. On an upright phone: the Vybe logo at the top, a tab bar along the bottom (Home, Search, Libraries, Settings), a phone-style film page, phone-style music pages (album, artist and Now Playing with big buttons), search with the phone's keyboard, and a full-screen sideways player with big touch controls.
 - **Mouse**: click posters, buttons, settings and menus; the scroll wheel works like the arrow keys.
 - **Settings in categories** down the left, with each setting explained on the right. Settings can be locked with a PIN, and each person can have their own.
 - **Customise**: text and poster size, what shows on posters, scores, background, banner size, start page, player buttons, jump lengths, screensaver, and your own rows built from filters (pin them to the side menu). Send your settings to another TV running Vybe.

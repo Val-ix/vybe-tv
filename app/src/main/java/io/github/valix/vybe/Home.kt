@@ -82,6 +82,9 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
                 all["lib:${x.key}"] = Row("lib:${x.key}", x.title, { "$p&X-Plex-Container-Start=0&X-Plex-Container-Size=24" }, list = p)
                 // Plex keeps these off its own Home, so they wait under "Add a row".
                 if (x.hidden != 0 && "lib:${x.key}" !in plan.order) plan.hidden.add("lib:${x.key}")
+                // Pictures taken on today's date in other years; shown only when there are some.
+                all["otd:${x.key}"] = Row("otd:${x.key}", "On this day: ${x.title}", { "otd:${x.key}" }, list = "otd:${x.key}")
+                if ((x.hidden != 0 || "lib:${x.key}" in plan.hidden) && "otd:${x.key}" !in plan.order) plan.hidden.add("otd:${x.key}")
                 continue
             }
             if (x.hidden != 0 || x.agent.endsWith(".none")) continue
@@ -105,7 +108,11 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
     fun follow(libs: List<String>) { plan.follow(libs); plan.save(); arrange() }
 
     /** Libraries hidden in the side menu are off Home too. */
-    private fun away(id: String) = id.substringBefore(':', "") in setOf("new", "lib", "rel", "top", "gen") && id.substringAfter(':').substringBefore(':') in gone
+    private fun away(id: String): Boolean {
+        if (id.substringBefore(':', "") !in setOf("new", "lib", "rel", "top", "gen", "otd")) return false
+        val lib = id.substringAfter(':').substringBefore(':')
+        return lib in gone || Locks.shut(lib)
+    }
     fun rehide() { gone = LibPlan().hidden; arrange(); sel = sel.coerceAtMost(live.size); aim(); refresh() }
 
     private fun arrange() {
@@ -142,6 +149,11 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
     private fun load(r: Row, initial: Boolean) {
         val p = r.path(); r.asked = p
         if (p.isEmpty()) { r.strip.update(emptyList()); relive(); return }
+        if (p.startsWith("otd:")) {
+            // a few seconds after the rest, so Home's main rows arrive first
+            App.ui.postDelayed({ PhotoLib.run({ PhotoLib.onThisDay(p.substring(4)).flatMap { it.second } }) { l -> if (r.asked == p) { r.strip.update(l.take(60)); relive() } } }, if (initial) 4000 else 0)
+            return
+        }
         Plex.cached(p) { x ->
             if (r.asked != p) return@cached
             var l = x.items
@@ -281,7 +293,7 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
             }
             else -> {
                 val i = r.strip.current ?: return false
-                if (CanvasScreen.isOk(code)) { if (ev.repeatCount == 0) { if (r.cw) { if (i.isEpisode) act.openEpisode(i) else act.playAsk(i) } else if (r.photos && i.isPhoto) act.photos(r.list, i.id) else act.open(i) } }
+                if (CanvasScreen.isOk(code)) { if (ev.repeatCount == 0) { if (r.cw) { if (i.isEpisode) act.openEpisode(i) else act.playAsk(i) } else if (r.list.startsWith("otd:")) act.photoList(r.strip.items, r.strip.sel) else if (r.photos && i.isPhoto) act.photos(r.list, i.id) else act.open(i) } }
                 else if (CanvasScreen.isPlay(code)) { if (ev.repeatCount == 0) act.playAny(i) }
                 else return false
             }

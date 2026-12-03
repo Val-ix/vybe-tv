@@ -250,6 +250,7 @@ object Lock {
     val switchToo get() = App.prefs.getBoolean("lockSwitch", false)
     @Volatile private var open = false
     fun close() { open = false }
+    val isOpen get() = open
     private fun hash(p: String) = java.security.MessageDigest.getInstance("SHA-256").digest(("vybe-settings:" + p).toByteArray()).joinToString("") { "%02x".format(it) }
 
     fun check(act: MainActivity, then: () -> Unit) {

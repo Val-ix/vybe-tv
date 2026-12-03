@@ -17,8 +17,8 @@ android {
         applicationId = "io.github.valix.vybe"
         minSdk = 28
         targetSdk = 34
-        versionCode = 26
-        versionName = "2.4"
+        versionCode = 27
+        versionName = "2.5"
     }
     buildFeatures { buildConfig = true }
     signingConfigs {

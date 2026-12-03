@@ -26,6 +26,16 @@ object Opt {
     /** Dolby and DTS: false = sent to the TV or soundbar as they are, true = decoded on the stick */
     val decodeAudio get() = App.prefs.getBoolean("decodeAudio", false)
     val slideSecs get() = P.getInt("slideSecs", 6)
+    /** Music: even out the volume (Plex loudness), and seconds of fade between songs (0 = off) */
+    val musicLevel get() = b("musicLevel", true)
+    val musicFade get() = P.getInt("musicFade", 0)
+    /** Slideshows: 0 fade, 1 slide, 2 zoom, 3 straight cut; slow pan and zoom; music ("" off, "all", or a playlist number); videos played or skipped */
+    val slideFx get() = P.getInt("slideFx", 0).coerceIn(0, 3)
+    val slideMove get() = b("slideMove", true)
+    val slideMusic get() = P.getString("slideMusic", "")
+    val slideVideos get() = b("slideVideos", true)
+    /** The Vybe screensaver's pictures: "fav" favourites, "lib:<key>" a library, "otd" On this day */
+    val dreamSrc get() = App.prefs.getString("dreamSrc", "fav") ?: "fav"
     val subSize get() = P.getInt("subSize", 1)
     val subBox get() = b("subBox", false)
     val clock12 get() = b("clock12", false)
@@ -148,13 +158,17 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         Opt2("Buttons on film and show pages", { if (Opt.iconButtons) "Icons" else "Words" }) { P.edit().putBoolean("iconButtons", !Opt.iconButtons).apply() },
         Opt2("Subtitle size", { listOf("Small", "Medium", "Large")[Opt.subSize] }) { P.edit().putInt("subSize", (Opt.subSize + 1) % 3).apply() },
         Opt2("Sound delay", { if (Opt.soundDelay == 0) "Set it while playing" else Shift.label(Opt.soundDelay) + "  (press to clear)" }) { P.edit().putInt("soundDelay", 0).apply() },
-        Opt2("Slideshow: seconds for each picture", { "${Opt.slideSecs}" }) { val o = listOf(4, 6, 10, 15, 30); P.edit().putInt("slideSecs", o[(o.indexOf(Opt.slideSecs) + 1) % o.size]).apply() },
+        Opt2("Slideshows", { "${Opt.slideSecs} s · ${PhotoScreen.FX[Opt.slideFx].lowercase()}" + (if (Opt.slideMusic.isNotEmpty()) " · music" else "") }) { PhotoScreen.slideMenu(s) },
+        Opt2("Screensaver for the whole TV", { Dream.name() }) { Dream.menu(s) },
+        Opt2("Picture libraries that need the PIN", { val n = Locks.ids().size; if (n == 0) "None" else if (!Lock.on) "$n (set a PIN to use)" else "$n" }) { lockLibs() },
         Opt2("Dolby and DTS sound", { if (Opt.decodeAudio) "Decoded on the stick" else "Sent to the TV or soundbar" }) { App.prefs.edit().putBoolean("decodeAudio", !Opt.decodeAudio).apply() },
         Opt2("Control from your phone", { if (Opt.phoneControl) "On" else "Off" }) { App.prefs.edit().putBoolean("phoneControl", !Opt.phoneControl).apply(); s.say(if (Opt.phoneControl) "On. Vybe shows in the Plex app's list of players." else "Off from the next time Vybe starts") ; if (Opt.phoneControl) io.github.valix.vybe.Companion.start(act) },
         flip("Night mode", "night", false),
         flip("Clearer voices", "voices", false),
         flip("Theme music on show pages", "themeMusic", true),
         flip("Song words in Now Playing", "lyrics", true),
+        flip("Even out the volume", "musicLevel", true),
+        Opt2("Fade between songs", { if (Opt.musicFade == 0) "Off" else "${Opt.musicFade} seconds" }) { val o = listOf(0, 2, 4, 6, 8); pick("Fade between songs", o.map { if (it == 0) "Off" else "$it seconds" }, o.indexOf(Opt.musicFade).coerceAtLeast(0)) { k -> P.edit().putInt("musicFade", o[k]).apply() } },
         flip("Show the doorbell over films", "door", true),
         Opt2("Libraries", { m.libState }) { m.libSettings() },
         Opt2("Home rows", { "Press to put back the usual rows" }) { RowPlan.reset(); m.restart(); s.say("Home rows reset") },
@@ -186,6 +200,19 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
 
     // ---- Customise helpers
     private fun onOff(b: Boolean) = if (b) "On" else "Off"
+    /** Picks the picture libraries the Settings PIN guards; a PIN is set first if there isn't one. */
+    private fun lockLibs(at: Int = 0) {
+        val libs = m.sections.filter { it.type == "photo" }
+        if (libs.isEmpty()) { s.say("There are no picture libraries"); return }
+        if (!Lock.on) { Lock.set(act) { lockLibs(at) }; return }
+        Lock.check(act) {
+            val ids = Locks.ids()
+            s.openMenu("Picture libraries that need the PIN", libs.map { it.title + "	" + if (it.key in ids) "Locked" else "Open" }, at) { k ->
+                val x = libs[k].key; val n = ids.toMutableSet(); if (x in n) n.remove(x) else n.add(x); Locks.set(n)
+                m.relayLibs(); lockLibs(k)
+            }
+        }
+    }
     private fun pick(title: String, l: List<String>, now: Int, ok: (Int) -> Unit) = s.openMenu(title, l, now, null, now) { k -> ok(k); s.invalidate() }
     /** The account's servers, its own and shared ones: pick which one Vybe uses. */
     private fun pickServer() {
@@ -304,10 +331,14 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         "Night mode" to "Evens out the sound so loud bangs don't wake the house and quiet talk is easier to hear. Also in the Sound button while playing.",
         "Clearer voices" to "Lifts the range where speech sits, so dialogue stands out from music and effects. Also in the Sound button while playing.",
         "Theme music on show pages" to "Plays a show's theme tune quietly on its page, when the server has one. Stops as soon as you play something or leave.",
+        "Even out the volume" to "Plays every song at about the same loudness, using Plex's analysis of each track, so a quiet old recording and a loud new one sit together. Overall it plays a little quieter, to leave room to lift the quiet ones.",
+        "Fade between songs" to "The end of each song fades out and the next fades in, instead of a hard stop between them.",
         "Song words in Now Playing" to "Shows a song's words beside the queue while music plays, in time with the song when the server has timed words.",
         "Sound delay" to "Moves the sound earlier or later if it doesn't match lips. Set it while playing from the Sound button; press here to clear it.",
         "Show the doorbell over films" to "When the doorbell rings, show who's there over whatever is playing.",
-        "Slideshow: seconds for each picture" to "How long each picture stays on screen in a slideshow.",
+        "Slideshows" to "How long each picture stays, how one changes to the next, a slow pan and zoom, music to play along, and whether videos play.",
+        "Screensaver for the whole TV" to "Your pictures as the TV's screensaver, when nothing has happened for a while: favourites, On this day, or a library.",
+        "Picture libraries that need the PIN" to "These picture libraries ask for the Settings PIN before they open, and their rows stay off Home until it's given. Asked once each time Vybe is opened.",
         "Libraries" to "Choose which libraries appear in the side menu and on Home, and their order.",
         "Home rows" to "Put the rows on Home back to the usual set and order.",
         "Rebuild search list" to "Search uses a list of your titles kept on the stick so it's instant. Rebuild it if something new doesn't show up.",
@@ -329,9 +360,10 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
     private val groups = listOf(
         "Customise" to listOf("Text size", "Poster size", "On posters", "Scores (IMDb, Rotten Tomatoes)", "Background", "Home banner", "Start page", "Player buttons", "Left and Right jump", "☰ while playing opens", "Screensaver", "Separate settings for each person", "Send settings to another TV", "Get settings from another TV"),
         "Look" to listOf("Highlight colour", "24-hour clock", "Buttons on film and show pages", "Continue watching shows", "Continue watching titles"),
-        "Playing" to listOf("Match the TV to each film's frame rate", "Play next episode automatically", "Countdown before the next episode", "Ask if you're still watching after 3 episodes", "Skip intros automatically", "Skip credits automatically", "Night mode", "Clearer voices", "Theme music on show pages", "Song words in Now Playing", "Control from your phone", "Show the doorbell over films"),
+        "Playing" to listOf("Match the TV to each film's frame rate", "Play next episode automatically", "Countdown before the next episode", "Ask if you're still watching after 3 episodes", "Skip intros automatically", "Skip credits automatically", "Night mode", "Clearer voices", "Theme music on show pages", "Control from your phone", "Show the doorbell over films"),
         "Subtitles & sound" to listOf("Subtitle look", "Languages", "Subtitle size", "Subtitles on a dark box", "Sound delay", "Dolby and DTS sound"),
-        "Pictures" to listOf("Slideshow: seconds for each picture"),
+        "Music" to listOf("Even out the volume", "Fade between songs", "Song words in Now Playing"),
+        "Pictures" to listOf("Slideshows", "Screensaver for the whole TV", "Picture libraries that need the PIN"),
         "Home & libraries" to listOf("Libraries", "Home rows", "Rebuild search list", "Clear saved pictures"),
         "People" to listOf("Switch user", "When the app opens", "Saved PINs", "Lock Settings with a PIN", "Plex sign-in"),
         "Server" to listOf("Plex server", "Plex server address", "Seerr address"),
@@ -342,7 +374,8 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         "Look" to "Colours, the clock, and how Continue watching looks.",
         "Playing" to "What happens while a film or episode plays.",
         "Subtitles & sound" to "How subtitles look, which languages you prefer, and keeping the sound in step.",
-        "Pictures" to "Photo slideshows.",
+        "Music" to "How music sounds from one song to the next, and the song words.",
+        "Pictures" to "Slideshows, your pictures as the TV's screensaver, and locking private picture libraries.",
         "Home & libraries" to "Which libraries and rows you see, and the search list.",
         "People" to "Who's watching, their PINs, and signing in to Plex.",
         "Server" to "Where your Plex and Seerr servers are.",
@@ -475,17 +508,29 @@ class AboutScreen(a: MainActivity) : CanvasScreen(a) {
         "Up from the top of a page reaches Refresh and Settings, beside the clock. Hold OK on a title to mark it seen or not seen.",
         "In a library, Right from the last column opens the A to Z strip.",
         "Music carries on while you look round. It stops when a film starts or you leave the app.",
+        "Pictures: OK zooms, Up for details, Down for the pictures either side, Play/Pause for a slideshow, ☰ for favourites and turning.",
         "While playing: Left/Right seek, Down for the control bar, Down again for chapters, Down again for the cast, ☰ for everything else.")
     /** Only what is new in this version. */
     private val news = listOf(
-        "Vybe now works on Android phones and tablets as well as TVs: swipe to scroll, tap to open, hold for options.",
-        "Phones held upright get their own layout: the Vybe logo at the top, a tab bar along the bottom (Home, Search, Libraries, Settings), bigger posters and more space between rows.",
-        "Film and show pages on phones: a full-width Play button, round buttons for Trailer, Rate, Seen, My list and Find subs, and Picture, Sound and Subtitles lines to tap.",
-        "Search on phones uses the phone's own keyboard, with results as you type.",
-        "The player turns sideways on phones and has big Play/Pause, jump back/forward and close buttons; tap the picture to show or hide them.",
-        "Films that the device can't open as they are (for example some MKV files) now switch to the server's converted version after a few seconds, instead of waiting forever.",
-        "\"Waking the disk\" only shows while the server's disk really is starting up.",
-        "Plex and Tautulli now show the phone's own name instead of \"Fire TV\".")
+        "Picture libraries show pictures in their own shape, row by row, instead of cutting them into squares.",
+        "Timeline: every picture and video by month, newest first, with the years down the right to jump straight to one. Fast forward and Rewind move a page at a time; beside the years are Newest, Oldest and a page up or down. Folders, Favourites and On this day are beside it.",
+        "Favourites: ☰ on a picture adds it. They are kept in Plex, so they follow you to other Plex apps.",
+        "On this day: pictures taken on today's date in other years, in the library and as a row on Home (only on days that have some).",
+        "Pictures: OK zooms in (press again to go closer) and the arrows move about; Up shows when it was taken and the camera's details; Down shows the pictures either side; ☰ can turn a picture the right way up.",
+        "Slideshows: a slow pan and zoom, a choice of fade, slide or zoom between pictures, music from your library or a playlist, and videos play along the way. Settings → Pictures.",
+        "Vybe can be the TV's screensaver, showing your favourites, On this day or a library.",
+        "Private picture libraries can be locked with the Settings PIN; their Home rows stay hidden until it's given.",
+        "Music has its own home: Plex's rows (Recently played, More by…, decades, forgotten favourites) with Artists, Albums, Playlists and Shuffle everything at the top.",
+        "Love a song from Now Playing (☰); loved songs go into Plex's ❤️ playlists. Now Playing also shows what's next and how long is left.",
+        "Artist radio: an artist with the similar artists in your library, mixed. On artist pages, in ☰ on any song, album or artist, and in Now Playing. Artist pages also show similar artists and music videos.",
+        "Songs that sound like this, and Sonic adventure (a path of songs from what's playing to another song), once Plex has analysed how your music sounds.",
+        "Music plays at an even volume, and can fade between songs. Settings → Music.",
+        "Song words from Plex's LyricFind service show properly (they came out as code before).",
+        "Phones held upright: the album page, Now Playing (big buttons, tap the bar to jump) and the artist page fit the screen; picture and music buttons wrap instead of running off the edge.",
+        "Photos on phones: pinch to zoom, drag to move about, double tap to zoom in or out, tap for the details, swipe for the next one. A small copy shows at once while the full picture loads.",
+        "Picture folders are bigger, and come before the loose pictures.",
+        "Phone search no longer shows a stray flashing cursor.",
+        "Starts a little quicker: Home's main rows load first, and the phone remote starts a moment later.")
     private val texts = news.map { Kit.para(it, Kit.body, minOf(1640, (Kit.W - 2 * Kit.M).toInt()), 4) }
     private val sy = Glide()
     private val tall: Float

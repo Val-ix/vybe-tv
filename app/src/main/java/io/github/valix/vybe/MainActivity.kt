@@ -29,7 +29,8 @@ class MainActivity : Activity() {
         Img.onReady = { top?.invalidate() }
         main = MainScreen(this)
         push(main)
-        if (Plex.base.isNotEmpty()) { Find.upgrade { main.restart() }; Conn.refresh(); Companion.start(this) }
+        // The phone remote starts a moment later: nobody uses it in the first second, and it costs 15-40 ms at start.
+        if (Plex.base.isNotEmpty()) { Find.upgrade { main.restart() }; Conn.refresh(); App.ui.postDelayed({ if (!isFinishing) Companion.start(this) }, 2000) }
         if (Plex.base.isEmpty()) push(SetupScreen(this))
         else if (intent?.data == null) Who.atOpen(this)
         link(intent)
@@ -42,12 +43,13 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); link(i) }
 
-    /** vybe://play/<id> or vybe://open/<id>, so Home Assistant or adb can start a title. */
+    /** vybe://play/<id> or vybe://open/<id>, so Home Assistant or adb can start a title; vybe://lib/<library number> opens a library. */
     private fun link(i: Intent?) {
         val u = i?.data ?: return
         i.data = null
         val id = u.lastPathSegment ?: return
         if (u.scheme != "vybe" || !id.all { it.isDigit() }) return
+        if (u.host == "lib") { while (stack.size > 1) pop(); main.openLib(id); return }
         Plex.load(Plex.full(id)) { p ->
             val x = p.items.firstOrNull() ?: return@load
             while (stack.size > 1) pop()
@@ -109,7 +111,7 @@ class MainActivity : Activity() {
             "artist" -> push(ArtistScreen(this, i))
             "album" -> push(TracksScreen(this, i))
             "track" -> top?.let { Music.load(it, if (i.parentId.isEmpty()) Music.leaves(i) else "/library/metadata/${i.parentId}/children?${Plex.MEDIA}", from = i.id) }
-            "photo" -> if (i.isFolder) push(GridScreen(this, i.title, "/library/metadata/${i.id}/children?${Plex.MEDIA}", "/library/metadata/${i.id}/allLeaves?${Plex.MEDIA}", 2))
+            "photo" -> if (i.isFolder) push(PicsScreen(this, i.title, "/library/metadata/${i.id}/children?${Plex.MEDIA}", "/library/metadata/${i.id}/allLeaves?${Plex.MEDIA}"))
                 else photos("/library/metadata/${i.id}?${Plex.MEDIA}", i.id)
             "playlist" -> if (i.subtype == "audio") push(TracksScreen(this, i)) else "/playlists/${i.id}/items?${Plex.LITER}".let { push(GridScreen(this, i.title, it, it)) }
             "collection" -> push(GridScreen(this, i.title, "/library/collections/${i.id}/children?${Plex.LITER}"))
@@ -119,6 +121,8 @@ class MainActivity : Activity() {
     }
 
     fun photos(path: String, from: String = "", show: Boolean = false, shuffle: Boolean = false) { push(PhotoScreen(this, path, from, show, shuffle)) }
+    /** Pictures already loaded, starting at [at]; [more] fetches the next lot when the end is reached. */
+    fun photoList(l: List<Item>, at: Int, show: Boolean = false, shuffle: Boolean = false, more: (((List<Item>) -> Unit) -> Unit)? = null) { push(PhotoScreen(this, "", "", show, shuffle, l, at, more)) }
     fun album(t: Item) { val x = Item(); x.id = t.parentId; x.type = "album"; x.title = t.parentTitle; x.parentTitle = t.grandTitle; x.parentId = t.grandId; x.thumb = t.parentThumb.ifEmpty { t.thumb }; x.art = t.art; push(TracksScreen(this, x)) }
     fun artist(t: Item) { val x = Item(); x.type = "artist"; x.art = t.art; if (t.type == "album") { x.id = t.parentId; x.title = t.parentTitle; x.thumb = t.parentThumb } else { x.id = t.grandId; x.title = t.grandTitle; x.thumb = t.grandThumb }; push(ArtistScreen(this, x)) }
 
@@ -184,6 +188,14 @@ class MainActivity : Activity() {
             l.add("Add to the queue" to { Music.load(s, Music.leaves(i), false, true) })
             if (i.type == "track" && i.parentId.isNotEmpty() && s !is TracksScreen) l.add("Go to album" to { album(i) })
             if ((i.type == "track" && i.grandId.isNotEmpty() || i.type == "album" && i.parentId.isNotEmpty()) && s !is ArtistScreen) l.add("Go to artist" to { artist(i) })
+            val aid = when (i.type) { "artist" -> i.id; "album" -> i.parentId; "track" -> i.grandId; else -> "" }
+            if (aid.isNotEmpty()) l.add("Artist radio" to { Music.artistRadio(s, aid, if (i.type == "artist") i.title else i.artist) })
+            if (i.type == "track") {
+                l.add((if (Music.loved(i)) "Unlove this song" else "Love this song") to { val on = !Music.loved(i); Music.love(i, on); s.say(if (on) "Loved" else "No longer loved") })
+                l.add("Songs that sound like this" to { Music.trackRadio(s, i) })
+                val n = Music.now
+                if (n != null && n.id != i.id) l.add("Sonic adventure from what's playing to here" to { Music.adventure(s, n, i) })
+            }
             l.addAll(more); s.openMenu(i.line1, l.map { it.first }, 0) { l[it].second() }; return
         }
         if (i.isFolder) {
@@ -225,7 +237,15 @@ class MainActivity : Activity() {
     private var typing: android.widget.EditText? = null
     fun type(start: String, change: (String) -> Unit) {
         val e = typing ?: android.widget.EditText(this).also { ed ->
-            ed.alpha = 0f; ed.isSingleLine = true; ed.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            // hidden: Vybe draws its own search box, so no system cursor, handles or text menu (some phones draw those even at alpha 0)
+            ed.alpha = 0f; ed.isCursorVisible = false; ed.isLongClickable = false; ed.background = null; ed.isFocusable = true; ed.isFocusableInTouchMode = true
+            ed.customSelectionActionModeCallback = object : android.view.ActionMode.Callback {
+                override fun onCreateActionMode(m: android.view.ActionMode?, menu: android.view.Menu?) = false
+                override fun onPrepareActionMode(m: android.view.ActionMode?, menu: android.view.Menu?) = false
+                override fun onActionItemClicked(m: android.view.ActionMode?, i: android.view.MenuItem?) = false
+                override fun onDestroyActionMode(m: android.view.ActionMode?) {}
+            }
+            ed.translationX = -10f; ed.isSingleLine = true; ed.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
             frame.addView(ed, FrameLayout.LayoutParams(1, 1)); typing = ed
         }
         (e.tag as? android.text.TextWatcher)?.let { e.removeTextChangedListener(it) }
@@ -294,7 +314,22 @@ class MainActivity : Activity() {
         ev.offsetLocation(-dx, -dy)
         try { return touch(t, ev) } finally { ev.offsetLocation(dx, dy) }
     }
+    /** Two fingers: pinch to zoom where a page can (the photo viewer). */
+    private var pinching = false; private var lastTapAt = 0L; private var lastTapX = 0f; private var lastTapY = 0f
+    private val scaler by lazy {
+        android.view.ScaleGestureDetector(this, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(d: android.view.ScaleGestureDetector): Boolean { pinching = true; App.ui.removeCallbacks(hold); return true }
+            override fun onScale(d: android.view.ScaleGestureDetector): Boolean { val t = top ?: return false; if (t.pinch(d.scaleFactor, t.units(d.focusX), t.units(d.focusY))) t.invalidate(); return true }
+        })
+    }
     private fun touch(t: CanvasScreen, ev: MotionEvent): Boolean {
+        if (App.touch) scaler.onTouchEvent(ev)
+        if (pinching || ev.pointerCount > 1) {
+            // a pinch is never also a tap, a hold or a swipe
+            axis = 3; App.ui.removeCallbacks(hold)
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) { pinching = false; vt?.recycle(); vt = null }
+            return true
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downAt = ev.eventTime; downX = ev.x; downY = ev.y; stepX = ev.x; stepY = ev.y; axis = 0; held = false
@@ -308,7 +343,8 @@ class MainActivity : Activity() {
                 if (axis == 0 && (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop)) { axis = if (kotlin.math.abs(dy) >= kotlin.math.abs(dx)) 2 else 1; App.ui.removeCallbacks(hold); lastX = downX; lastY = downY }
                 if (axis != 0 && scrolls != 2) {
                     // Pages that can scroll follow the finger exactly.
-                    val mx = if (axis == 1) t.units(ev.x - lastX) else 0f; val my = if (axis == 2) t.units(ev.y - lastY) else 0f
+                    val free = t.freeDrag
+                    val mx = if (axis == 1 || free) t.units(ev.x - lastX) else 0f; val my = if (axis == 2 || free) t.units(ev.y - lastY) else 0f
                     lastX = ev.x; lastY = ev.y
                     if (t.drag(mx, my, t.units(downX), t.units(downY))) { scrolls = 1; t.invalidate(); return true }
                     if (scrolls == 1) return true
@@ -323,7 +359,11 @@ class MainActivity : Activity() {
                 App.ui.removeCallbacks(hold)
                 if (scrolls == 1) vt?.let { v -> v.addMovement(ev); v.computeCurrentVelocity(1000); t.fling(t.units(v.xVelocity) * (if (axis == 1) 1 else 0), t.units(v.yVelocity) * (if (axis == 2) 1 else 0), t.units(downX), t.units(downY)); t.invalidate() }
                 vt?.recycle(); vt = null
-                if (!held && axis == 0 && ev.eventTime - downAt < 700 && kotlin.math.abs(ev.x - downX) < 40 && kotlin.math.abs(ev.y - downY) < 40) t.click(ev.x, ev.y)
+                if (!held && axis == 0 && ev.eventTime - downAt < 700 && kotlin.math.abs(ev.x - downX) < 40 && kotlin.math.abs(ev.y - downY) < 40) {
+                    val dbl = ev.eventTime - lastTapAt < 320 && kotlin.math.abs(ev.x - lastTapX) < 80 && kotlin.math.abs(ev.y - lastTapY) < 80
+                    lastTapAt = if (dbl) 0L else ev.eventTime; lastTapX = ev.x; lastTapY = ev.y
+                    if (!(dbl && t.doubleTap(t.units(ev.x), t.units(ev.y)))) t.click(ev.x, ev.y)
+                }
             }
             MotionEvent.ACTION_CANCEL -> App.ui.removeCallbacks(hold)
         }
@@ -393,7 +433,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        Lock.close()
+        Lock.close(); if (::main.isInitialized) main.locksChanged()
         unregisterReceiver(door); Door.dismiss()
         // Leaving the app ends playback and frees its memory, so other apps stay quick too.
         if (top is PlayerScreen) pop()

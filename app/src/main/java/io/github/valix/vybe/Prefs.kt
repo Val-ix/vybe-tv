@@ -11,7 +11,7 @@ object P {
     private val PERSONAL = setOf(
         "accent", "cwLook", "cwText", "clock12", "iconButtons", "subSize", "subBox", "subColour", "subPos",
         "audioLang", "subLang", "autoSkip", "autoCredits", "autoNext", "nextWait", "stillThere",
-        "night", "voices", "themeMusic", "lyrics", "slideSecs", "background", "banner", "startPage",
+        "night", "voices", "themeMusic", "lyrics", "slideSecs", "slideFx", "slideMove", "slideMusic", "slideMusicName", "slideVideos", "musicLevel", "musicFade", "background", "banner", "startPage",
         "bWatched", "bCount", "bProgress", "bNew", "scores", "hiddenBtns", "jump", "menuKey", "saver", "saverMins")
     val separate get() = App.prefs.getBoolean("perPerson", false)
     fun k(key: String): String = if (separate && key in PERSONAL && Profile.uuid.isNotEmpty()) "$key@${Profile.uuid}" else key

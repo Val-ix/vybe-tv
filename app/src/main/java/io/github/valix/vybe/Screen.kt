@@ -27,6 +27,12 @@ abstract class CanvasScreen(val act: MainActivity) : View(act as Context) {
     open fun drag(dx: Float, dy: Float, x: Float, y: Float): Boolean = false
     /** Touch: the finger let go moving at vx,vy (drawing units a second). */
     open fun fling(vx: Float, vy: Float, x: Float, y: Float) {}
+    /** Touch: two fingers pinching by [scale] around fx,fy (drawing units). True if the page zoomed. */
+    open fun pinch(scale: Float, fx: Float, fy: Float): Boolean = false
+    /** True while a drag should move in any direction at once (a zoomed photo), not just along one axis. */
+    open val freeDrag: Boolean get() = false
+    /** Touch: two quick taps at x,y (drawing units). True if handled (the single tap's job is then not done). */
+    open fun doubleTap(x: Float, y: Float): Boolean = false
     /** Screen pixels to drawing units. */
     fun units(px: Float) = if (sc > 0f) px / sc else px
     abstract fun key(code: Int, ev: KeyEvent): Boolean

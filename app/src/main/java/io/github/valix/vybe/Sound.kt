@@ -106,7 +106,8 @@ object Lyrics {
             try {
                 val t = Plex.page(Plex.full(id)).items.firstOrNull() ?: return@execute
                 val s = t.media.flatMap { m -> m.parts }.flatMap { p -> p.streams }.firstOrNull { it.type == 4 && it.key.isNotEmpty() } ?: return@execute
-                val text = String(Plex.bytes(s.key), Charsets.UTF_8)
+                // asked for as plain text: asked for as JSON, Plex wraps LyricFind words in its own structure
+                val text = String(Plex.bytes(s.key, "GET", mapOf("Accept" to "text/plain, */*")), Charsets.UTF_8)
                 val out = ArrayList<Line>(); var timed = false
                 for (raw in text.lines()) {
                     val ms = stamp.findAll(raw).toList()

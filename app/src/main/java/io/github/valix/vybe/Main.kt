@@ -41,6 +41,8 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
     private val body get() = libPage ?: tabs.getOrNull(cur)?.let { t -> t.body ?: t.make().also { t.body = it } }
     /** Phones: the Libraries tab shows this list in the page instead of the side menu. */
     private var libPage: Body? = null
+    /** A library asked for by a link, kept while the library list is still arriving (which puts the page back to Home). */
+    private var wantLib = ""
 
     /** Libraries, pinned rows and Playlists as a list to tap (phones). */
     private inner class LibsBody : Body(this) {
@@ -91,6 +93,20 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
     }
 
     fun freshen() { if (act.top === this) (tabs.getOrNull(H)?.body as? HomeBody)?.freshen() }
+    /** The PIN was given (or Vybe was left, shutting them again): locked libraries' rows come and go on Home. */
+    fun locksChanged() { (tabs.getOrNull(H)?.body as? HomeBody)?.rehide() }
+    /** Opens a library's page by its number (vybe://lib/<number>); waits for the library list if it isn't here yet. */
+    fun openLib(key: String) {
+        wantLib = key; App.ui.postDelayed({ if (wantLib == key) wantLib = "" }, 15000)
+        val i = tabs.indexOfFirst { it.lib?.key == key }
+        if (i >= 0) { shut(); go(i); invalidate(); return }
+        // hidden from the menu: on a page of its own
+        val x = sections.firstOrNull { it.key == key } ?: return
+        wantLib = ""
+        act.push(LibScreen(act, x))
+    }
+    /** Picture libraries were locked or opened in Settings: their pages are made again. */
+    fun relayLibs() { for (t in tabs) if (t.lib?.type == "photo") t.body = null; lay(sections); locksChanged() }
     fun home() { cur = H; hover = H; top = -1; shut(); slide.jump(0f) }
     fun toTop() { home(); (tabs.getOrNull(H)?.body as? HomeBody)?.toTop() }
     override fun held(): Item? = if (open || top >= 0) null else body?.held()
@@ -109,6 +125,7 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
         plan = LibPlan(); tabs = emptyList(); lay(n)
         cur = H; hover = H; open = false; moving = false; slide.jump(0f)
         if (n.isNotEmpty() && !started) { started = true; startAt() }
+        if (wantLib.isNotEmpty()) { val k = wantLib; tabs.indexOfFirst { it.lib?.key == k }.let { if (it >= 0) { cur = it; hover = it } else App.ui.post { openLib(k) } } }
     }
     private var started = false
     /** Settings → Customise → Start page: Home, where you left off, or a library. */
@@ -137,7 +154,10 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
         if (music) l.add(Tab("Now playing", false, null, { act.push(NowPlayingScreen(act)) }, "Music") { HomeBody(this, n) })
         plan.sort(n).filter { it.key !in plan.hidden }.forEachIndexed { i, x ->
             val ic = when (x.type) { "show" -> "Tv"; "artist" -> "Music"; "photo" -> "Photo"; else -> "Film" }
-            l.add(Tab(x.title, i == 0, x, null, ic, if (i == 0) "LIBRARIES" else "") { GridBody(this, x.title, x, "") })
+            l.add(Tab(x.title, i == 0, x, null, ic, if (i == 0) "LIBRARIES" else "") {
+                val make = { if (x.type == "photo") PicsBody(this, x.title, x) else if (x.type == "artist") MusicBody(this, x) else GridBody(this, x.title, x, "") }
+                if (x.type == "photo" && x.key in Locks.ids()) LockedBody(this, x.key, x.title, make) else make()
+            })
         }
         Pinned.list().forEachIndexed { i, p -> l.add(Tab(p.title, i == 0, null, null, "List", if (i == 0) "PINNED" else "", p.id) { GridBody(this, p.title, null, p.path) }) }
         if (n.isNotEmpty()) l.add(Tab("Playlists", true, icon = "List") { GridBody(this, "Playlists", null, Plex.PLAYLISTS) })
@@ -381,8 +401,8 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
 
 /** A whole library, collection or actor: loads pages as you reach them. */
 class GridBody(s: CanvasScreen, private val title: String, private val section: Item?, private val fixed: String, private val topY: Float = 110f, private val list: String = "", m: Int = 0, private val photo: String = "") : Body(s) {
-    /** 0 films and shows, 1 music, 2 pictures */
-    private val mode = when (section?.type) { "artist" -> 1; "photo" -> 2; null -> m; else -> 0 }
+    /** 0 films and shows, 1 music (picture libraries have their own page, PicsBody) */
+    private val mode = when (section?.type) { "artist" -> 1; null -> m; else -> 0 }
     private val cols get() = Kit.COLS; private val rowH = if (mode == 0) Kit.PH + 110f else Kit.PW + 110f; private val pageSize = 70
     private var items = arrayOfNulls<Item>(0)
     private var loaded = false
@@ -411,7 +431,6 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
     private var letters: List<Item> = emptyList(); private var letter = 0
     private var lastMove = 0L; private var letterW = FloatArray(0)
     private val sorts = if (mode == 1) listOf("Artists" to "type=8&sort=titleSort", "Albums" to "type=9&sort=titleSort", "Albums just added" to "type=9&sort=addedAt:desc", "Newest albums" to "type=9&sort=originallyAvailableAt:desc", "Albums played most" to "type=9&sort=viewCount:desc")
-    else if (mode == 2) listOf("Newest first" to "sort=titleSort:desc", "Oldest first" to "sort=titleSort")
     else if (section?.type == "show")
         listOf("A to Z" to "titleSort", "Newest episodes" to "episode.addedAt:desc", "Newest shows" to "originallyAvailableAt:desc", "Best rated" to "audienceRating:desc")
     else listOf("A to Z" to "titleSort", "Just added" to "addedAt:desc", "Newest releases" to "originallyAvailableAt:desc", "Best rated" to "audienceRating:desc")
@@ -420,7 +439,6 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
     private val path: String get() {
         val x = section ?: return fixed
         if (mode == 1) return "/library/sections/${x.key}/all?${sorts[sort].second}&${Plex.LITER}" + (genre?.let { "&genre=${it.key}" } ?: "")
-        if (mode == 2) return "/library/sections/${x.key}/all?${sorts[sort].second}&${Plex.MEDIA}"
         if (collections) return "/library/sections/${x.key}/collections?sort=titleSort&${Plex.LITER}"
         val t = if (x.type == "show") 2 else 1
         var p = "/library/sections/${x.key}/all?type=$t&sort=${sorts[sort].second}&${Plex.LITER}"
@@ -438,7 +456,7 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
     private fun reload() {
         gen++; asked.clear(); loaded = false; items = arrayOfNulls(0); sel = 0; sy.jump(0f); letters = emptyList()
         fetch(0)
-        if (section != null && mode != 2 && sort == 0 && !unseen && genre == null && !collections && filtered == 0)
+        if (section != null && sort == 0 && !unseen && genre == null && !collections && filtered == 0)
             Plex.cached("/library/sections/${section.key}/firstCharacter") { letters = it.items; letterW = FloatArray(it.items.size) { k -> Kit.small.measureText(it.items[k].title) }; s.invalidate() }
         s.invalidate()
     }
@@ -467,7 +485,6 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
 
     private val chips: List<String> get() {
         if (mode == 1 && section != null) return listOf("Show: ${sorts[sort].first}", if (genre != null) "${genre!!.title}  ✕" else "Genre", if (genre != null) "Shuffle these" else "Shuffle everything", "Playlists")
-        if (mode == 2) return if (section != null) listOf("Sort: ${sorts[sort].first}", "Slideshow") else listOf("Slideshow", "Slideshow, mixed up")
         if (section == null) return if (list.isEmpty()) emptyList() else listOf("Carry on", "Play from the start", "Shuffle")
         return if (collections) listOf("Collections  ✕") else listOf("Sort: ${sorts[sort].first}", if (unseen) "Not seen  ✕" else "Not seen", if (genre != null) "${genre!!.title}  ✕" else "Genre", if (filtered > 0) "Filters: $filtered" else "Filters", "Collections", "Play something")
     }
@@ -524,7 +541,7 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
 
     private val count: String get() {
         val n = items.size
-        val w = if (mode == 0) "title" else if (mode == 1) (if (section == null) "playlist" else if (sort == 0) "artist" else "album") else if (items.firstOrNull()?.isFolder == true) "album" else "picture"
+        val w = if (mode == 0) "title" else if (section == null) "playlist" else if (sort == 0) "artist" else "album"
         if (person) return "$n in your library"
         return if (n == 1) "1 $w" else String.format("%,d %ss", n, w)
     }
@@ -576,24 +593,15 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
                 val i = items.getOrNull(sel) ?: return false
                 if (ev.repeatCount > 0) return CanvasScreen.isOk(code) || CanvasScreen.isPlay(code)
                 if (code == KeyEvent.KEYCODE_MENU) act.quick(s, i, null) { refreshVisible() }
-                else if (CanvasScreen.isOk(code)) { if (mode == 2) look(i) else if (list.isNotEmpty()) playFrom(i) else act.open(i) }
-                else if (CanvasScreen.isPlay(code)) { if (mode == 2 && i.isPhoto) act.photos(path, i.id, true) else if (mode == 2) act.playAny(i) else if (list.isNotEmpty()) playFrom(i) else act.playAny(i) }
+                else if (CanvasScreen.isOk(code)) { if (list.isNotEmpty()) playFrom(i) else act.open(i) }
+                else if (CanvasScreen.isPlay(code)) { if (list.isNotEmpty()) playFrom(i) else act.playAny(i) }
                 else return false
             }
         }
         return true
     }
 
-    private fun look(i: Item) { if (i.isFolder) act.open(i) else if (i.isPhotoClip) act.play(i, false) else act.photos(path, i.id) }
-
     private fun mediaChip() {
-        if (mode == 2) {
-            val x = section
-            if (x == null) act.photos(list, "", true, chip == 1)
-            else if (chip == 0) s.openMenu("Sort", sorts.map { it.first }, sort) { sort = it; P.edit().putInt("sort" + x.key, it).apply(); reload() }
-            else act.photos("/library/sections/${x.key}/search?type=13&sort=random&${Plex.MEDIA}", "", true)
-            return
-        }
         val x = section ?: return
         when (chip) {
             0 -> s.openMenu("Show", sorts.map { it.first }, sort) { if ((it == 0) != (sort == 0)) genre = null; sort = it; P.edit().putInt("sort" + x.key, it).apply(); reload() }

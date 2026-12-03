@@ -16,15 +16,19 @@ class Stream {
     var selected = false; var forced = false
     /** Video only: frames a second, e.g. 23.976 (0 if the server didn't say). */
     var frameRate = 0f
+    /** Music: Plex's loudness analysis, dB to bring the track (or its album) to a common level; NaN when not analysed. */
+    var gain = Float.NaN; var albumGain = Float.NaN
     /** 0-based position among embedded streams of the same type. */
     var ordinal = 0
     val external get() = key.isNotEmpty()
 }
 
-class Part { var size = 0L; var id = ""; var key = ""; var container = ""; val streams = ArrayList<Stream>() }
+class Part { var size = 0L; var id = ""; var key = ""; var container = ""; var orientation = 0; val streams = ArrayList<Stream>() }
 
 class Media {
     var resolution = ""; var videoCodec = ""; var audioCodec = ""; var channels = 0; var bitrate = 0; var container = ""
+    /** Pictures (and photo-library videos): size, and the camera's details when the file has them. */
+    var width = 0; var height = 0; var make = ""; var model = ""; var lens = ""; var aperture = ""; var exposure = ""; var iso = ""
     val parts = ArrayList<Part>()
 }
 
@@ -61,6 +65,22 @@ class Item {
     private val partKey get() = media.firstOrNull()?.parts?.firstOrNull()?.key ?: ""
     /** Plex has lost many picture thumbnails, so say where else to look: the picture itself, or the first one in the folder. */
     private fun withSpare(p: String) = if (isPhoto) "$p\u0001$partKey" else if (isFolder) "$p\u0001#$id" else p
+    /** Width over height as it is seen (turned the right way up), for laying pictures out in their own shape. */
+    val aspect: Float get() {
+        if (isFolder || type != "photo" && !isPhotoClip) return 1f
+        val m = media.firstOrNull() ?: return 1.5f
+        if (m.width <= 0 || m.height <= 0) return 1.5f
+        val o = m.parts.firstOrNull()?.orientation ?: 0
+        return if (o in 5..8) m.height.toFloat() / m.width else m.width.toFloat() / m.height
+    }
+    /** A small copy of the picture in its own shape, [h] high (very tall or wide ones are trimmed). */
+    fun tileKey(h: Int): String {
+        val p = withSpare(thumb.ifEmpty { if (isPhoto) "" else parentThumb })
+        if (p.isEmpty() && !isPhoto) return ""
+        return Img.key(p, (h * aspect.coerceIn(.5f, 2.6f)).toInt(), h)
+    }
+    /** The same picture, big, for zooming in. */
+    val bigKey: String get() = if (isPhoto && partKey.isNotEmpty()) "2880|1620|~$partKey" else fullKey
     val fullKey: String by lazy(LazyThreadSafetyMode.NONE) { if (isPhoto && partKey.isNotEmpty()) "1920|1080|~$partKey" else if (thumb.isNotEmpty()) "1920|1080|~$thumb" else "" }
     val playable get() = type == "movie" || type == "episode" || type == "clip"
     val watched get() = if (square || type == "playlist" || type == "collection") false else if (isShow || type == "season") leafCount > 0 && viewedLeafCount >= leafCount else viewCount > 0 && viewOffset == 0L
@@ -108,6 +128,8 @@ class Item {
 }
 
 class Page(val items: List<Item>, val total: Int)
+/** One of Plex's ready-made rows (Recently played, More by…, mixes). */
+class Hub(val title: String, val type: String, val key: String, val items: List<Item>)
 class Unauthorized : IOException("Sign-in needed")
 
 object Plex {
@@ -286,6 +308,22 @@ object Plex {
         return Page(out, if (total < 0) out.size else total)
     }
 
+    /** Plex's rows for a library page (/hubs/sections/N). Blocking. */
+    fun hubs(path: String): List<Hub> {
+        val r = JsonReader(InputStreamReader(ByteArrayInputStream(bytes(path)), Charsets.UTF_8)); r.isLenient = true
+        val out = ArrayList<Hub>()
+        r.obj { n ->
+            if (n == "MediaContainer") r.obj { m ->
+                if (m == "Hub") r.arr {
+                    var t = ""; var ty = ""; var k = ""; val l = ArrayList<Item>()
+                    r.obj { h -> when (h) { "title" -> t = r.str(); "type" -> ty = r.str(); "key" -> k = r.str(); "Metadata", "Directory" -> r.arr { l.add(item(r)) }; else -> r.skipValue() } }
+                    out.add(Hub(t, ty, k, l))
+                } else r.skipValue()
+            } else r.skipValue()
+        }
+        return out
+    }
+
     private fun item(r: JsonReader): Item {
         val i = Item()
         r.obj { n ->
@@ -335,11 +373,13 @@ object Plex {
             when (n) {
                 "videoResolution" -> m.resolution = r.str(); "videoCodec" -> m.videoCodec = r.str(); "audioCodec" -> m.audioCodec = r.str()
                 "audioChannels" -> m.channels = r.int(); "bitrate" -> m.bitrate = r.int(); "container" -> m.container = r.str()
+                "width" -> m.width = r.int(); "height" -> m.height = r.int(); "make" -> m.make = r.str(); "model" -> m.model = r.str()
+                "lens" -> m.lens = r.str(); "aperture" -> m.aperture = r.str(); "exposure" -> m.exposure = r.str(); "iso" -> m.iso = r.str()
                 "Part" -> r.arr {
                     val p = Part()
                     r.obj { k ->
                         when (k) {
-                            "id" -> p.id = r.str(); "key" -> p.key = r.str(); "container" -> p.container = r.str(); "size" -> p.size = r.long()
+                            "id" -> p.id = r.str(); "key" -> p.key = r.str(); "container" -> p.container = r.str(); "size" -> p.size = r.long(); "orientation" -> p.orientation = r.int()
                             "Stream" -> r.arr { p.streams.add(stream(r)) }
                             else -> r.skipValue()
                         }
@@ -361,6 +401,7 @@ object Plex {
                 "extendedDisplayTitle" -> s.display = r.str(); "displayTitle" -> { val d = r.str(); if (s.display.isEmpty()) s.display = d }
                 "title" -> s.title = r.str(); "languageTag" -> s.lang = r.str()
                 "selected" -> s.selected = r.bool(); "forced" -> s.forced = r.bool(); "frameRate" -> s.frameRate = r.str().toFloatOrNull() ?: 0f
+                "gain" -> s.gain = r.str().toFloatOrNull() ?: Float.NaN; "albumGain" -> s.albumGain = r.str().toFloatOrNull() ?: Float.NaN
                 else -> r.skipValue()
             }
         }
