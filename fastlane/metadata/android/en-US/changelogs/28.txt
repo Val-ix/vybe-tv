@@ -1,0 +1,6 @@
+2.6
+• Resuming or skipping ahead in edited MKV files no longer makes the server convert them.
+• When the server does help, the picture is passed through untouched.
+• At the closing credits, Next episode plays the next one straight away; Skip credits only when nothing follows.
+• Just released and Top rated sit under New in Movies.
+• Fire TV: the home-screen picture is kept after an update.
