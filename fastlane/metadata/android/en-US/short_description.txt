@@ -1,1 +1,0 @@
-Fast, lightweight player for your Plex Media Server, for Android TV and phones
