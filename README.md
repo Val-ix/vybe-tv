@@ -105,6 +105,16 @@ Vybe needs **Android 9 or newer**.
 
 Needs Android 9 or later.
 
+### Updates
+
+Vybe checks this page for new versions itself (Settings → Updates and help), so once it's installed you can update from inside the app.
+
+You can also use [Obtainium](https://github.com/ImranR98/Obtainium), a free app that installs and updates Android apps straight from their GitHub releases. It suits phones, tablets and Google TV best (its screens are made for touch):
+
+1. Install Obtainium from its [releases page](https://github.com/ImranR98/Obtainium/releases).
+2. Tap **Add App** and paste `https://github.com/Val-ix/vybe-tv`.
+3. Tap **Add**, then **Install**. Obtainium lets you know when a new Vybe is out.
+
 ## Build
 
 You need JDK 17 and the Android SDK (platform 35).
