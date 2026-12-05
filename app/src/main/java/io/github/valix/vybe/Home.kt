@@ -89,13 +89,28 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
             }
             if (x.hidden != 0 || x.agent.endsWith(".none")) continue
             add("new:${x.key}", "New in ${x.title}", "/library/sections/${x.key}/all?type=${if (x.type == "movie") "1&sort=addedAt:desc" else "2&sort=episode.addedAt:desc"}&$page")
-        }
-        for (x in sections) if (x.type == "movie" && x.hidden == 0 && !x.agent.endsWith(".none")) {
-            add("rel:${x.key}", "Just released: ${x.title}", "/library/sections/${x.key}/all?type=1&unwatched=1&sort=originallyAvailableAt:desc&$page", false, 20)
-            add("top:${x.key}", "Top rated: ${x.title}", "/library/sections/${x.key}/all?type=1&unwatched=1&sort=audienceRating:desc&$page", false, 20)
+            // A film library's other rows sit straight under its New row.
+            if (x.type == "movie") {
+                add("rel:${x.key}", "Just released: ${x.title}", "/library/sections/${x.key}/all?type=1&unwatched=1&sort=originallyAvailableAt:desc&$page", false, 20)
+                add("top:${x.key}", "Top rated: ${x.title}", "/library/sections/${x.key}/all?type=1&unwatched=1&sort=audienceRating:desc&$page", false, 20)
+            }
         }
         for (x in sections) if (x.type != "artist" && x.type != "photo" && (x.hidden != 0 || x.agent.endsWith(".none")))
             add("lib:${x.key}", x.title, "/library/sections/${x.key}/all?type=${if (x.type == "show") 2 else 1}&sort=addedAt:desc&$page")
+        // Once: rows saved before 2.6 had Just released and Top rated after every library's New row (under music); move them up under their films.
+        val relOnce = "rowsRelNext2" + Profile.suffix
+        if (sections.isNotEmpty() && !P.getBoolean(relOnce, false)) {
+            if (plan.order.isNotEmpty()) {
+                val o = plan.order
+                for (x in sections) if (x.type == "movie") {
+                    val n = "new:${x.key}"; if (n !in o) continue
+                    val move = listOf("rel:${x.key}", "top:${x.key}").filter { it in o }
+                    o.removeAll(move.toSet()); o.addAll(o.indexOf(n) + 1, move)
+                }
+                plan.save()
+            }
+            P.edit().putBoolean(relOnce, true).apply()
+        }
         val once = "rowsFollow" + Profile.suffix
         if (sections.isNotEmpty() && !P.getBoolean(once, false)) {
             if (libs.order.isNotEmpty() && plan.order.isNotEmpty()) { for (k in all.keys) if (k !in plan.order) plan.order.add(k); plan.follow(sections.map { it.key }); plan.save() }

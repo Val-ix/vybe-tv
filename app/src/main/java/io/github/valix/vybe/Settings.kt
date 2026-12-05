@@ -512,25 +512,11 @@ class AboutScreen(a: MainActivity) : CanvasScreen(a) {
         "While playing: Left/Right seek, Down for the control bar, Down again for chapters, Down again for the cast, ☰ for everything else.")
     /** Only what is new in this version. */
     private val news = listOf(
-        "Picture libraries show pictures in their own shape, row by row, instead of cutting them into squares.",
-        "Timeline: every picture and video by month, newest first, with the years down the right to jump straight to one. Fast forward and Rewind move a page at a time; beside the years are Newest, Oldest and a page up or down. Folders, Favourites and On this day are beside it.",
-        "Favourites: ☰ on a picture adds it. They are kept in Plex, so they follow you to other Plex apps.",
-        "On this day: pictures taken on today's date in other years, in the library and as a row on Home (only on days that have some).",
-        "Pictures: OK zooms in (press again to go closer) and the arrows move about; Up shows when it was taken and the camera's details; Down shows the pictures either side; ☰ can turn a picture the right way up.",
-        "Slideshows: a slow pan and zoom, a choice of fade, slide or zoom between pictures, music from your library or a playlist, and videos play along the way. Settings → Pictures.",
-        "Vybe can be the TV's screensaver, showing your favourites, On this day or a library.",
-        "Private picture libraries can be locked with the Settings PIN; their Home rows stay hidden until it's given.",
-        "Music has its own home: Plex's rows (Recently played, More by…, decades, forgotten favourites) with Artists, Albums, Playlists and Shuffle everything at the top.",
-        "Love a song from Now Playing (☰); loved songs go into Plex's ❤️ playlists. Now Playing also shows what's next and how long is left.",
-        "Artist radio: an artist with the similar artists in your library, mixed. On artist pages, in ☰ on any song, album or artist, and in Now Playing. Artist pages also show similar artists and music videos.",
-        "Songs that sound like this, and Sonic adventure (a path of songs from what's playing to another song), once Plex has analysed how your music sounds.",
-        "Music plays at an even volume, and can fade between songs. Settings → Music.",
-        "Song words from Plex's LyricFind service show properly (they came out as code before).",
-        "Phones held upright: the album page, Now Playing (big buttons, tap the bar to jump) and the artist page fit the screen; picture and music buttons wrap instead of running off the edge.",
-        "Photos on phones: pinch to zoom, drag to move about, double tap to zoom in or out, tap for the details, swipe for the next one. A small copy shows at once while the full picture loads.",
-        "Picture folders are bigger, and come before the loose pictures.",
-        "Phone search no longer shows a stray flashing cursor.",
-        "Starts a little quicker: Home's main rows load first, and the phone remote starts a moment later.")
+        "Resuming or skipping ahead no longer makes the server convert many MKV files. Files that were changed after they were made keep their index in a place the player couldn't find before; Vybe now finds it, so they play as they are.",
+        "When the server does have to help (a file with no index at all, or sound the device can't play), it now passes the picture through untouched instead of re-making it, so there's no loss of quality and the server stays quiet. Pictures the device can't show are still converted as before.",
+        "At the closing credits of an episode, the button now says Next episode and plays it straight away. Skip credits only shows when nothing follows.",
+        "On Home, Just released and Top rated now sit straight under New in Movies instead of below the music row.",
+        "On Fire TV, Vybe's picture on the home screen no longer goes blank after an update.")
     private val texts = news.map { Kit.para(it, Kit.body, minOf(1640, (Kit.W - 2 * Kit.M).toInt()), 4) }
     private val sy = Glide()
     private val tall: Float

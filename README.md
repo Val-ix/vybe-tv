@@ -51,8 +51,8 @@ Vybe needs **Android 9 or newer**.
 - **Libraries**: films, TV shows, music and photos, in your chosen order. Hide the ones you don't use.
 - **Search**: results as you type, from a list kept on the device.
 - **Player** (Media3 / ExoPlayer):
-  - Direct play where possible, with the server converting the file when needed.
-  - Skip intro and credits buttons, from Plex's markers.
+  - Direct play where possible, including MKV files edited after they were made. When the server has to help, the picture is passed through untouched where the device can play it.
+  - Skip intro from Plex's markers; at the closing credits, Next episode plays the next one straight away (Skip credits when nothing follows).
   - Chapters you can jump between.
   - Subtitle and audio track choice, subtitle size and timing, and sound delay.
   - Plays the next episode automatically, and a sleep timer.
@@ -83,7 +83,7 @@ Vybe needs **Android 9 or newer**.
 - **Settings in categories** down the left, with each setting explained on the right. Settings can be locked with a PIN, and each person can have their own.
 - **Customise**: text and poster size, what shows on posters, scores, background, banner size, start page, player buttons, jump lengths, screensaver, and your own rows built from filters (pin them to the side menu). Send your settings to another TV running Vybe.
 - **Stays connected**: keeps all of the server's addresses and switches if one stops answering; retries quietly while the server restarts. Choose between your own and shared servers.
-- **Updates**: checks this page for new releases and installs them (Settings → Updates and help).
+- **Updates**: checks this page for new releases and installs them (Settings → Updates and help). On Fire TV the home-screen picture is kept after an update.
 - **Seerr** requests (optional).
 - **Small touches**:
   - Hold OK on a title to mark it watched or unwatched.

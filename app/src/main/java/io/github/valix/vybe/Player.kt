@@ -55,6 +55,8 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     private var part: Part? = null
     private var http: DefaultHttpDataSource.Factory? = null; private var retried = false
     private var transcoding = false
+    /** The stick can decode the video itself, so the server only repackages it (no re-encode, no quality loss). */
+    private var copyVideo = true
     private var sid = UUID.randomUUID().toString()
     private var dead = false; private var started = false; private var firstFrame = false
     private var message = ""
@@ -151,7 +153,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         val lc = DefaultLoadControl.Builder()
             .setBufferDurationsMs(20000, 60000, 400, 1500).setTargetBufferBytes(56 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false).build()
         val rf = ShiftRenderers(act).setEnableDecoderFallback(true)
-        val ex = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+        val ex = MkvFixExtractors(DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true))
         val p = ExoPlayer.Builder(act, rf).setLoadControl(lc).setMediaSourceFactory(DefaultMediaSourceFactory(http!!, ex))
             .setSeekParameters(SeekParameters.CLOSEST_SYNC)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
@@ -281,15 +283,17 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     private fun hlsQuery() = "path=${Plex.enc("/library/metadata/${item.id}")}&mediaIndex=$mediaIndex&partIndex=0&protocol=hls&fastSeek=1&directPlay=0&directStream=1&directStreamAudio=1" +
         "&videoQuality=100&videoResolution=${QUALITY[quality].res}&maxVideoBitrate=${QUALITY[quality].rate}&subtitles=burn&copyts=1&session=$sid&X-Plex-Session-Identifier=$sid" +
         "&X-Plex-Client-Identifier=${Plex.clientId}&X-Plex-Product=Vybe&X-Plex-Platform=Android&X-Plex-Device=${Plex.enc(Plex.device)}" +
-        "&X-Plex-Client-Profile-Extra=" + Plex.enc("add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264&audioCodec=aac,ac3,eac3)") +
+        "&X-Plex-Client-Profile-Extra=" + Plex.enc("add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=${if (copyVideo) "hevc,h264" else "h264"}&audioCodec=aac,ac3,eac3)" +
+            (if (copyVideo) "+append-transcode-target-codec(type=videoProfile&context=streaming&protocol=hls&videoCodec=hevc)" else "")) +
         (if (Plex.token.isNotEmpty()) "&X-Plex-Token=${Plex.token}" else "")
 
     private fun hls() = MediaItem.Builder().setUri(Plex.base + "/video/:/transcode/universal/start.m3u8?" + hlsQuery()).setMimeType(MimeTypes.APPLICATION_M3U8).build()
 
     /** The stick can't play this file as it is: ask the server to convert it. */
-    private fun fallback(at: Long): Boolean {
+    private fun fallback(at: Long, copy: Boolean = true): Boolean {
         if (transcoding || part == null || trailer) return false
-        Logs.note("convert at $at quality=$quality from " + Throwable().stackTrace.drop(1).take(3).joinToString { "${it.methodName}:${it.lineNumber}" })
+        copyVideo = copy
+        Logs.note("convert at $at quality=$quality copy=$copy from " + Throwable().stackTrace.drop(1).take(3).joinToString { "${it.methodName}:${it.lineNumber}" })
         transcoding = true
         say(if (quality > 0) QUALITY[quality].name else "Converting on the server")
         App.io.execute {
@@ -312,7 +316,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             // Plex is busy letting go of something: one more go at the file itself.
             retried = true; App.ui.postDelayed({ if (!dead) start(if (at > 0) at else resumeAt) }, 1500); return
         }
-        if (!fallback(if (at > 0) at else resumeAt)) { message = if (trailer) "This trailer isn't available" else "Can't play this title (${error.errorCodeName})"; invalidate() }
+        if (!fallback(if (at > 0) at else resumeAt, copy = false)) { message = if (trailer) "This trailer isn't available" else "Can't play this title (${error.errorCodeName})"; invalidate() }
     }
 
     override fun onAudioSessionIdChanged(id: Int) { Night.attach(id) }
@@ -362,7 +366,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         tracksDone = true
         if (transcoding || trailer) return
         val vids = t.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
-        if (vids.isNotEmpty() && vids.none { it.isSupported(true) }) { fallback(if (pos() > 0) pos() else resumeAt); return }
+        if (vids.isNotEmpty() && vids.none { it.isSupported(true) }) { fallback(if (pos() > 0) pos() else resumeAt, copy = false); return }
         val auds = t.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         if (auds.isNotEmpty() && auds.none { it.isSupported }) { fallback(if (pos() > 0) pos() else resumeAt); return }
         // The server already knows this account's language and subtitle preferences: follow its choice.
@@ -501,11 +505,11 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         }
     }
 
-    /** The closing credits: count down to the next episode (Settings sets how long); OK again plays it at once. */
+    /** The closing credits: the next episode at once if there is one, else back to the main screen. */
     private fun skipCredits() {
         if (Sleep.afterThis) { Sleep.off(); finish("Sleep timer: stopped"); return }
         if (countUntil > 0) { countUntil = 0; noCount = true; if (next != null) goNext() else finish(); return }
-        if (next != null) { seen(); countDown(); return }
+        if (next != null) { seen(); goNext(); return }
         if (nextKnown) { finish(); return }
         say("One moment…")
         App.io.execute {
@@ -840,7 +844,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         side.add(Btn("Menu", "Menu", "More") { mainMenu() })
         when (button()) {
             1 -> side.add(Btn("Skip", "Skip", if (marker?.type == "credits") "Skip credits" else "Skip intro") { ctl = false; showUntil = 0; marker?.let { seek(it.end) }; marker = null })
-            2 -> side.add(Btn("Skip", "Skip", "Skip credits") { ctl = false; skipCredits() })
+            2 -> side.add(Btn("Skip", "Skip", creditsLabel()) { ctl = false; skipCredits() })
         }
         if (run && "Prev" !in off) mid.add(Btn("Prev", "Prev", "Previous") { ctl = false; goPrev() })
         val on = player?.playWhenReady == true
@@ -970,6 +974,9 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         part = n.media.getOrNull(mediaIndex)?.parts?.firstOrNull() ?: part
         chooseSub(st)
     }
+
+    /** The closing credits' button: straight on to what follows, or Skip credits when nothing does. */
+    private fun creditsLabel() = if (next == null) "Skip credits" else if (item.isEpisode) "Next episode" else "Play next"
 
     /** 0 none, 1 skip on, 2 the closing credits: on to the next one, or the main screen */
     private fun button(): Int {
@@ -1102,7 +1109,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         if (b > 0 && !ctl) {
             val secs = ((countUntil - now) / 1000 + 1).coerceAtLeast(1)
             val n = next
-            val t = if (b == 2 && countUntil > 0) (if (n != null) "Next episode in $secs" else "Finishing in $secs") else if (marker?.type == "credits") "Skip credits" else "Skip intro"
+            val t = if (b == 2 && countUntil > 0) (if (n != null) "Next episode in $secs" else "Finishing in $secs") else if (b == 2) creditsLabel() else if (marker?.type == "credits") "Skip credits" else "Skip intro"
             val w = Kit.btn.measureText(t) + 56; val py = if (show) 850f else 930f
             Kit.pill(c, t, Kit.W - Kit.M - w, py, true)
             if (b == 2 && countUntil > 0 && n != null) {

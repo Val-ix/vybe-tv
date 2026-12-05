@@ -17,6 +17,7 @@ class App : Application() {
         Logs.install()
         Kit.accent(P.getInt("accent", 0))
         Plex.init()
+        Tile.check(this)
         Img.init(filesDir)
     }
 
