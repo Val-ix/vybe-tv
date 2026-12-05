@@ -1,0 +1,20 @@
+name: Idea or request
+description: Something you'd like Vybe to do.
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: Describe it the way you'd use it, e.g. "When I press … I'd like …".
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help?
+  - type: input
+    id: device
+    attributes:
+      label: Device you use Vybe on
+      placeholder: "e.g. Fire TV Stick 4K Max"

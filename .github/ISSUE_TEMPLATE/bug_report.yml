@@ -1,0 +1,92 @@
+name: Bug report
+description: Something in Vybe doesn't work, looks wrong or closes unexpectedly.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing Vybe. The more of this you fill in, the quicker it can be fixed.
+        **Before posting a log, blank out anything private** such as your server's address (`http://…`) — replace it with `SERVER`.
+  - type: input
+    id: version
+    attributes:
+      label: Vybe version
+      description: Settings → About (or Settings → Updates and help).
+      placeholder: "2.6"
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: Device
+      options:
+        - Fire TV Stick 4K Max
+        - Fire TV Stick 4K
+        - Fire TV Stick (HD)
+        - Fire TV Cube
+        - Fire TV built into a TV
+        - Google TV / Chromecast with Google TV
+        - Nvidia Shield
+        - Other Android TV box
+        - Android phone
+        - Android tablet
+        - Other (say below)
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model and Android / Fire OS version (if you know it)
+      placeholder: "e.g. Fire OS 7.7, or Pixel 8 on Android 15"
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it happen?
+      options:
+        - Playing a film or episode
+        - Home or library pages
+        - Search
+        - Music
+        - Pictures
+        - Signing in / switching user
+        - Settings
+        - Phone control (casting from the Plex app)
+        - Updating
+        - App closes unexpectedly
+        - Somewhere else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The steps, if you can repeat it.
+      placeholder: |
+        1. Open …
+        2. Press …
+        3. …
+  - type: textarea
+    id: media
+    attributes:
+      label: For playback problems — the file
+      description: In Plex Web, open the title → ⋯ → Get Info. Paste the container, video and audio lines (e.g. "MKV, HEVC Main 10 1080p, EAC3 5.1"). Say whether it plays fine in the official Plex app.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        If Vybe closed unexpectedly, it says so next time it opens: Settings → Updates and help → View logs shows the report.
+        For playback trouble, turn on Debug logging there, repeat the problem, then copy the log. Remember to replace your server address with `SERVER`.
+      render: text
+  - type: input
+    id: server
+    attributes:
+      label: Plex Media Server version (optional)
+      description: Plex Web → Settings → General.
