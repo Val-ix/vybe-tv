@@ -52,11 +52,12 @@ Vybe needs **Android 9 or newer**.
 - **Search**: results as you type, from a list kept on the device.
 - **Player** (Media3 / ExoPlayer):
   - Direct play where possible, including MKV files edited after they were made. When the server has to help, the picture is passed through untouched where the device can play it.
-  - Skip intro from Plex's markers; at the closing credits, Next episode plays the next one straight away (Skip credits when nothing follows).
+  - Skip intro from Plex's markers; at the closing credits the next episode counts down with its picture (OK plays it now, Back keeps watching). Skip credits when nothing follows.
   - Chapters you can jump between.
   - Subtitle and audio track choice, subtitle size and timing, and sound delay.
   - Plays the next episode automatically, and a sleep timer.
   - Playback speed (0.75× to 2×).
+  - **Stats for nerds**: direct play or converted, codecs, resolution, HDR, decoders, dropped frames, buffer and download speed.
   - **Night mode** (evens out loud bangs against quiet talk) and **Clearer voices**.
   - Dolby and DTS sent to your TV or soundbar, or decoded on the device if your soundbar struggles.
 - **Music**:
@@ -72,7 +73,7 @@ Vybe needs **Android 9 or newer**.
   - Slideshows with a slow pan and zoom, a choice of transitions, music from your library, and videos played along the way.
   - Lock private picture libraries with the Settings PIN.
   - A screensaver of your pictures for Android TV boxes that let you choose one (Fire TV only allows Amazon's).
-- **Show pages**: the theme tune plays quietly; long descriptions open in a reader; rate films and shows with stars (saved to Plex).
+- **Show pages**: episodes, then the cast; the theme tune plays quietly; long descriptions open in a reader; rate films and shows with stars (saved to Plex).
 - **Music**: song words in Now Playing, timed when the server has synced lyrics.
 - **Links**: `vybe://play/<id>`, `vybe://open/<id>` and `vybe://lib/<library number>` start or open things from Home Assistant or adb.
 - **Control from your phone**: Vybe shows up as a player in the Plex app's cast list on your home network. Pick something on the phone to play it on the TV, then pause, seek and skip from the phone.

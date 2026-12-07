@@ -17,6 +17,7 @@ import java.net.URL
  */
 object Update {
     private const val LATEST = "https://api.github.com/repos/Val-ix/vybe-tv/releases/latest"
+    const val PUBLIC_ID = "io.github.valix.vybe"
     class Release(val version: String, val apk: String, val notes: String)
 
     /** Blocking. null = could not ask. */
@@ -72,6 +73,8 @@ object Update {
 
     /** Downloads straight into Android's installer; Android then asks to confirm. */
     private fun install(s: CanvasScreen, r: Release) {
+        // The GitHub download is the public app (io.github.valix.vybe). A home build has another ID, so it would land as a second app.
+        if (App.ctx.packageName != PUBLIC_ID) { s.say("This is a home build: it's updated from the server, not GitHub"); return }
         s.say("Downloading Vybe ${r.version}…")
         App.io.execute {
             try {
@@ -82,7 +85,7 @@ object Update {
                     c.instanceFollowRedirects = true; c.setRequestProperty("User-Agent", "Vybe")
                     c.inputStream.use { input -> session.openWrite("vybe.apk", 0, -1).use { out -> input.copyTo(out, 64 * 1024); session.fsync(out) } }
                     val action = "io.github.valix.vybe.UPDATE"
-                    App.ctx.registerReceiver(object : BroadcastReceiver() {
+                    val done = object : BroadcastReceiver() {
                         override fun onReceive(ctx: Context, i: Intent) {
                             when (i.getIntExtra(PackageInstaller.EXTRA_STATUS, -99)) {
                                 PackageInstaller.STATUS_PENDING_USER_ACTION -> (i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))?.let { ask -> ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); ctx.startActivity(ask) }
@@ -90,13 +93,18 @@ object Update {
                                 else -> { App.ui.post { s.say("Update didn't install: " + (i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "cancelled")) }; try { ctx.unregisterReceiver(this) } catch (_: Exception) {} }
                             }
                         }
-                    }, IntentFilter(action))
-                    val p = PendingIntent.getBroadcast(App.ctx, id, Intent(action).setPackage(App.ctx.packageName), PendingIntent.FLAG_UPDATE_CURRENT)
+                    }
+                    // Android 13+ refuses a receiver without an exported flag; 12+ refuses a PendingIntent without a mutability flag
+                    // (it has to be mutable: the installer adds the result to it). Either threw before, which read as "Couldn't download".
+                    if (android.os.Build.VERSION.SDK_INT >= 33) App.ctx.registerReceiver(done, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
+                    else App.ctx.registerReceiver(done, IntentFilter(action))
+                    val mut = if (android.os.Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+                    val p = PendingIntent.getBroadcast(App.ctx, id, Intent(action).setPackage(App.ctx.packageName), PendingIntent.FLAG_UPDATE_CURRENT or mut)
                     session.commit(p.intentSender)
                 }
                 Logs.note("update ${r.version} downloaded, asking Android to install")
             } catch (e: Exception) {
-                Logs.note("update failed: $e")
+                Logs.note("update failed: $e"); try { App.ctx.packageManager.packageInstaller.mySessions.forEach { x -> App.ctx.packageManager.packageInstaller.abandonSession(x.sessionId) } } catch (_: Exception) {}
                 App.ui.post { s.say("Couldn't download the update") }
             }
         }

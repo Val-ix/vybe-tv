@@ -12,6 +12,7 @@ object Opt {
     val autoSkip get() = b("autoSkip", false)
     val autoCredits get() = b("autoCredits", false)
     val autoNext get() = b("autoNext", true)
+    val nerdStats get() = b("nerdStats", false)
     /** Seconds counted down at the closing credits before the next episode starts. */
     val nextWait get() = P.getInt("nextWait", 5)
     val stillThere get() = b("stillThere", true)
@@ -195,6 +196,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         flip("Check for updates automatically", "autoUpdate", true),
         flip("Save crash reports", "crashReports", true),
         flip("Debug logging", "debugLog", false),
+        flip("Stats for nerds", "nerdStats", false),
         Opt2("View logs", { val n = Logs.crashes().size; if (n == 0) "No crashes" else if (n == 1) "1 crash report" else "$n crash reports" }) { act.push(LogScreen(act)) },
         Opt2("About", { "Vybe ${BuildConfig.VERSION_NAME}" }) { act.push(AboutScreen(act)) })
 
@@ -325,7 +327,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         "Countdown before the next episode" to "How long the countdown runs at the closing credits before the next episode starts. Press OK to change: 5 to 30 seconds.",
         "Ask if you're still watching after 3 episodes" to "After three episodes in a row with no buttons pressed, stop and ask, so it doesn't play all night.",
         "Skip intros automatically" to "Jumps over opening titles by itself, where Plex has marked them.",
-        "Skip credits automatically" to "Jumps over the closing credits by itself, where Plex has marked them, and counts down to the next episode.",
+        "Skip credits automatically" to "Jumps over credits by itself where Plex has marked them, and at the end of a film or a show's last episode closes the player after a countdown. The countdown to the next episode runs whenever 'Play next episode automatically' is on.",
         "Subtitle size" to "Small, medium or large subtitles.",
         "Subtitles on a dark box" to "Puts subtitles on a soft dark background, easier to read over bright scenes. Off gives white text with a black outline.",
         "Night mode" to "Evens out the sound so loud bangs don't wake the house and quiet talk is easier to hear. Also in the Sound button while playing.",
@@ -353,6 +355,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         "Check for updates" to "Looks for a newer Vybe on its GitHub page and offers to install it. Android asks you to confirm.",
         "Check for updates automatically" to "Looks once a day when the app opens and tells you if there's a newer version. Nothing else is sent.",
         "Save crash reports" to "If Vybe ever closes by itself, keep a note of what went wrong. Kept on this TV only; see View logs.",
+        "Stats for nerds" to "While playing, shows the technical details in the top corner: direct play or converted, codecs, resolution, frame rate, HDR, decoders, dropped frames, buffer and download speed. Also in the player's More menu.",
         "Debug logging" to "Keep a detailed record of what the app does, to help track down a problem. Leave off normally.",
         "View logs" to "Read the crash reports and the log on screen. Press ☰ there to delete them.")
 
@@ -367,7 +370,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         "Home & libraries" to listOf("Libraries", "Home rows", "Rebuild search list", "Clear saved pictures"),
         "People" to listOf("Switch user", "When the app opens", "Saved PINs", "Lock Settings with a PIN", "Plex sign-in"),
         "Server" to listOf("Plex server", "Plex server address", "Seerr address"),
-        "Updates & help" to listOf("Check for updates", "Check for updates automatically", "Save crash reports", "Debug logging", "View logs"),
+        "Updates & help" to listOf("Check for updates", "Check for updates automatically", "Save crash reports", "Stats for nerds", "Debug logging", "View logs"),
         "About" to listOf("About"))
     private val blurb = mapOf(
         "Customise" to "Make Vybe look and work the way you like: sizes, posters, the Home banner, the player's buttons and more.",
@@ -512,11 +515,9 @@ class AboutScreen(a: MainActivity) : CanvasScreen(a) {
         "While playing: Left/Right seek, Down for the control bar, Down again for chapters, Down again for the cast, ☰ for everything else.")
     /** Only what is new in this version. */
     private val news = listOf(
-        "Resuming or skipping ahead no longer makes the server convert many MKV files. Files that were changed after they were made keep their index in a place the player couldn't find before; Vybe now finds it, so they play as they are.",
-        "When the server does have to help (a file with no index at all, or sound the device can't play), it now passes the picture through untouched instead of re-making it, so there's no loss of quality and the server stays quiet. Pictures the device can't show are still converted as before.",
-        "At the closing credits of an episode, the button now says Next episode and plays it straight away. Skip credits only shows when nothing follows.",
-        "On Home, Just released and Top rated now sit straight under New in Movies instead of below the music row.",
-        "On Fire TV, Vybe's picture on the home screen no longer goes blank after an update.")
+        "Show pages now list the cast under the episodes.",
+        "At the end of an episode, the next one counts down and plays by itself (when Play next episode automatically is on), with its picture and title above the button. OK plays it now, Back keeps watching.",
+        "Stats for nerds: turn on in Settings or the player's More menu to see how a film is playing: direct or converted, codecs, resolution, HDR, decoders, dropped frames, buffer and download speed.")
     private val texts = news.map { Kit.para(it, Kit.body, minOf(1640, (Kit.W - 2 * Kit.M).toInt()), 4) }
     private val sy = Glide()
     private val tall: Float

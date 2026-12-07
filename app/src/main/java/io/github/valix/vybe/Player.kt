@@ -72,6 +72,9 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     private var extSub: Stream? = null; private var tracksDone = false; private var keyPressed = false
     private var titleText = ""; private var subText = ""; private var info = ""
     private var resumeAt = 0L; private var stopped = false
+    /** Stats for nerds: decoder names and a running download speed. */
+    @Volatile private var vDec = ""; @Volatile private var aDec = ""
+    private var rateGot = 0L; private var rateAt = 0L; private var rateBps = 0L; private var nerd = Opt.nerdStats
     private var asking: Item? = null; private val giveUp = Runnable { if (!dead && act.top === this) act.pop() }
     private var adjust = 0; private var subShift = 0
     /** The control bar: row 0 is the progress bar, row 1 the buttons. */
@@ -159,6 +162,10 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true).build()
         p.addListener(this)
+        p.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onVideoDecoderInitialized(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, name: String, at: Long, took: Long) { vDec = name }
+            override fun onAudioDecoderInitialized(e: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, name: String, at: Long, took: Long) { aDec = name }
+        })
         Night.attach(p.audioSessionId)
         p.setVideoSurfaceView(surface)
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
@@ -478,7 +485,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
                 if (m == null) countUntil = 0
             }
             if (!nextAsked && (dur() - t < 180000 || m != null && last(m))) askNext()
-            if (countUntil == 0L && !noCount && m != null && last(m) && Opt.autoCredits && !Sleep.afterThis && (if (next != null) Opt.autoNext else nextKnown)) { countUntil = now + Opt.nextWait * 1000L; invalidate() }
+            if (countUntil == 0L && !noCount && m != null && last(m) && !Sleep.afterThis && (if (next != null) Opt.autoNext else Opt.autoCredits && nextKnown)) { countUntil = now + Opt.nextWait * 1000L; invalidate() }
             if (countUntil > 0) { invalidate(); if (now >= countUntil) { countUntil = 0; noCount = true; if (next != null) goNext(true) else finish(); return } }
             if (Sleep.until > 0) {
                 if (now >= Sleep.until) { Sleep.off(); act.pop(); act.top?.say("Sleep timer: stopped"); return }
@@ -681,6 +688,35 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     private val stay: () -> Unit = { if (ctl) peek(HOLD) }
 
     /** Everything that isn't an icon on the bar. */
+    private fun dec(n: String) = if (n.isEmpty()) "?" else n + if (n.startsWith("c2.android") || n.startsWith("OMX.google") || n.contains("ffmpeg", true)) "  (software)" else "  (hardware)"
+    private fun mbps(b: Long) = if (b <= 0) "?" else String.format(java.util.Locale.UK, "%.1f Mb/s", b / 1_000_000.0)
+    /** Stats for nerds: a small panel top left, refreshed every second. */
+    private fun drawNerd(c: Canvas, now: Long) {
+        val p = player ?: return
+        if (rateAt == 0L || now - rateAt >= 1000) { if (rateAt > 0) rateBps = (got - rateGot) * 8000 / (now - rateAt).coerceAtLeast(1); rateGot = got; rateAt = now }
+        val v = p.videoFormat; val a = p.audioFormat; val m = item.media.getOrNull(mediaIndex)
+        val l = ArrayList<String>()
+        l.add("Playing: " + if (!transcoding) "Direct play" else if (copyVideo) "Server: video copied, sound converted" else "Server: converting video")
+        m?.let { x -> l.add("File: ${x.container.uppercase()} · ${x.resolution} ${x.videoCodec.uppercase()} · ${x.audioCodec.uppercase()} ${x.channels}ch · ${if (x.bitrate > 0) "${x.bitrate / 1000.0} Mb/s".replace(Regex("(\\.\\d)\\d*"), "$1") else "?"}") }
+        if (v != null) {
+            val hdr = when (v.colorInfo?.colorTransfer) { C.COLOR_TRANSFER_ST2084 -> "  HDR10"; C.COLOR_TRANSFER_HLG -> "  HLG"; else -> "" } + if (v.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) "  Dolby Vision" else ""
+            l.add("Video: ${v.sampleMimeType?.substringAfter('/')} ${v.codecs ?: ""} · ${v.width}×${v.height}" + (if (v.frameRate > 0) String.format(java.util.Locale.UK, " · %.3f fps", v.frameRate) else "") + hdr)
+            l.add("Video decoder: ${dec(vDec)}")
+        }
+        if (a != null) {
+            l.add("Sound: ${a.sampleMimeType?.substringAfter('/')} · ${a.channelCount}ch · ${a.sampleRate} Hz" + (a.language?.let { "  · $it" } ?: ""))
+            l.add("Sound decoder: " + if (aDec.isEmpty()) "passed to the TV / amp" else dec(aDec))
+        }
+        p.videoDecoderCounters?.let { d -> l.add("Frames: ${d.renderedOutputBufferCount} shown · ${d.droppedBufferCount} dropped · ${d.skippedOutputBufferCount} skipped") }
+        val ahead = ((p.bufferedPosition - p.currentPosition) / 1000).coerceAtLeast(0)
+        l.add("Buffer: ${ahead}s ahead · download ${mbps(rateBps)} · ${got / 1_048_576} MB so far")
+        act.window.decorView.display?.mode?.let { d -> l.add(String.format(java.util.Locale.UK, "Screen: %d×%d @ %.2f Hz", d.physicalWidth, d.physicalHeight, d.refreshRate)) }
+        if (speed != 1f) l.add("Speed: ${speedName(speed)}")
+        val lh = 34f; val w = l.maxOf { Kit.small.measureText(it) } + 48
+        Kit.round(c, 40f, 40f, w, l.size * lh + 30, 16f, 0xCC000000.toInt())
+        l.forEachIndexed { k, t -> c.drawText(t, 64f, 40f + 40 + k * lh, Kit.small) }
+        postInvalidateDelayed(1000)
+    }
     private fun mainMenu(at: Int = 0) {
         val l = ArrayList<Pair<String, () -> Unit>>()
         if (!trailer && part != null) {
@@ -689,6 +725,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             if (item.isEpisode || item.roles.isNotEmpty()) l.add("Cast" to { openCast() })
             l.add("Sleep timer\t${Sleep.label()}  ›" to { sleepMenu() })
             l.add("Speed\t${speedName(speed)}  ›" to { speedMenu() })
+            l.add("Stats for nerds\t${if (nerd) "On" else "Off"}" to { nerd = !nerd; P.edit().putBoolean("nerdStats", nerd).apply(); stay() })
             if (item.isEpisode) l.add("Skip intros for this show\t${listOf("Setting", "Always", "Never")[Opt.perShowSkip(item.grandId)]}  ›" to { skipShowMenu() })
             l.add("Start again" to { seek(0); peek(); Unit })
             l.add("Mark as seen" to { ctl = false; seen(); act.pop(); act.top?.say("Marked as seen") })
@@ -1105,6 +1142,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             if (!firstFrame && now - born > 2500) { val t = if (got == 0L && !transcoding) "Waking the disk on the server" else "Getting it ready"; c.drawText(t, Kit.W / 2 - Kit.body.measureText(t) / 2, 630f, Kit.body) }
             busy = true
         }
+        if (nerd && !trailer) { drawNerd(c, now); busy = true }
         val b = button()
         if (b > 0 && !ctl) {
             val secs = ((countUntil - now) / 1000 + 1).coerceAtLeast(1)
@@ -1112,14 +1150,15 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             val t = if (b == 2 && countUntil > 0) (if (n != null) "Next episode in $secs" else "Finishing in $secs") else if (b == 2) creditsLabel() else if (marker?.type == "credits") "Skip credits" else "Skip intro"
             val w = Kit.btn.measureText(t) + 56; val py = if (show) 850f else 930f
             Kit.pill(c, t, Kit.W - Kit.M - w, py, true)
-            if (b == 2 && countUntil > 0 && n != null) {
+            if (b == 2 && n != null) {
                 val pic = Img.get(n.wideKey)
                 val px = Kit.W - Kit.M - Kit.WW; val pt = py - 40 - Kit.WH
                 if (pic != null) { c.save(); c.translate(px, pt); Kit.pic.alpha = 255; Kit.pic.shader = pic.shader; c.drawRoundRect(0f, 0f, Kit.WW.toFloat(), Kit.WH.toFloat(), 10f, 10f, Kit.pic); c.restore() }
                 else Kit.round(c, px, pt, Kit.WW.toFloat(), Kit.WH.toFloat(), 10f, Kit.SURF)
                 val up = Kit.cut(if (n.isEpisode) "S${n.parentIndex} · E${n.index}  ${n.title}" else n.title, Kit.label, 700f)
                 c.drawText(up, Kit.W - Kit.M - Kit.label.measureText(up), py - 22, Kit.label)
-                c.drawText("OK to play now, Back to keep watching", Kit.W - Kit.M - Kit.small.measureText("OK to play now, Back to keep watching"), py + 96, Kit.small)
+                val hint = if (countUntil > 0) "OK to play now, Back to keep watching" else if (App.touch) "Tap to play it" else "OK to play it"
+                c.drawText(hint, Kit.W - Kit.M - Kit.small.measureText(hint), py + 96, Kit.small)
             }
         }
         if (!show && !ctl) return busy

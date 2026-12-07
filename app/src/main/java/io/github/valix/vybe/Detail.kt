@@ -46,7 +46,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
             if ((n.isShow || n.type == "season") && act.top === this) Theme.play(n.theme)
             if (n.isShow) n.onDeck?.let { d -> Plex.wakeId(d.id) } else Plex.wake(n)
             art.aim(n.artKey, 0)
-            if (n.roles.isNotEmpty() && cast.items.isEmpty() && !n.isShow) cast.update(n.roles.take(20).map { r ->
+            if (n.roles.isNotEmpty() && cast.items.isEmpty()) cast.update(n.roles.take(20).map { r ->
                 Item().apply { id = r.id; type = "person"; title = r.name; thumb = r.thumb; year = 0; contentRating = r.role }
             }, false)
             rebuild(); invalidate()
@@ -156,7 +156,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
     }
 
     private fun verName(m: Media) = (if (m.resolution == "4k") "4K" else m.resolution + if (m.resolution.all { c -> c.isDigit() }) "p" else "") + " " + m.videoCodec.uppercase()
-    private val strips get() = listOf(if (it.isShow) eps else cast, like).filter { x -> x.items.isNotEmpty() }
+    private val strips get() = (if (it.isShow) listOf(eps, cast, like) else listOf(cast, like)).filter { x -> x.items.isNotEmpty() }
     private fun aimPage() {
         if (Kit.portrait) {
             if (free) return
@@ -164,7 +164,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
             py.to = if (zone >= 2) (stripTops.getOrElse(zone - 2) { 0f } - Kit.H * .45f).coerceIn(0f, maxPy) else 0f
             return
         }
-        val l = strips; py.to = if (zone > 2 && l.size > 1) 548f + l[0].height - 330f else 0f
+        val l = strips; py.to = if (zone > 2 && l.size > 1) 548f + l.take(zone - 2).sumOf { x -> x.height.toDouble() }.toFloat() - 330f else 0f
     }
     private fun aimButtons() { var w = 0f; for (k in 0..btn.coerceAtMost(buttons.size - 1)) w += btnW(k) + 18; bx.to = (w - 1760f).coerceAtLeast(0f) }
     private fun btnW(k: Int): Float { val t = buttons[k].first; return if (!Opt.iconButtons) Kit.btn.measureText(t) + 56 else if (k == 0) Kit.btn.measureText(t) + 96 else 64f }
