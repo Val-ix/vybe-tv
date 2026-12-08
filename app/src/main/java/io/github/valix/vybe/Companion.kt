@@ -43,12 +43,14 @@ object Companion {
 
     private val name get() = "Vybe (${Plex.device})"
 
+    private var httpOn = false; private var plexOn = false
+    /** The little web server runs for phone control and/or the doorbell link; the Plex player parts only for phone control. */
     fun start(a: MainActivity) {
         act = a
-        if (running || !Opt.phoneControl) return
-        running = true
+        if (!httpOn && (Opt.phoneControl || DoorLink.on)) { httpOn = true; running = true; Thread({ http() }, "vybe-companion").start() }
+        if (plexOn || !Opt.phoneControl) return
+        plexOn = true; running = true
         try { lock = (a.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).createMulticastLock("vybe").apply { setReferenceCounted(false); acquire() } } catch (_: Exception) {}
-        Thread({ http() }, "vybe-companion").start()
         Thread({ gdm() }, "vybe-gdm").start()
         Thread({ timelines() }, "vybe-timeline").start()
         App.slow.execute { learnMachine(); publish() }
@@ -126,6 +128,8 @@ object Companion {
     private const val OK = "<Response code=\"200\" status=\"OK\"/>"
 
     private fun handle(path: String, q: Map<String, String>, h: Map<String, String>, from: String, cmd: String): String? {
+        if (path == "/doorbell") return if (DoorLink.handle(q, from) { pic -> App.ui.post { Door.ring(pic, any = true) { act.top?.invalidate() } } }) OK else null
+        if (!Opt.phoneControl) return null
         val who = h["x-plex-client-identifier"] ?: from
         return when {
             path == "/resources" -> "<MediaContainer><Player title=\"$name\" protocol=\"plex\" protocolVersion=\"1\" protocolCapabilities=\"timeline,playback,navigation\" machineIdentifier=\"${Plex.clientId}\" product=\"Vybe\" platform=\"Android\" platformVersion=\"${android.os.Build.VERSION.RELEASE}\" deviceClass=\"stb\"/></MediaContainer>"

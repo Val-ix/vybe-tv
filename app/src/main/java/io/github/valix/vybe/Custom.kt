@@ -77,7 +77,7 @@ class Builder(private val s: CanvasScreen, private val libs: List<Item>, private
  */
 object Share {
     const val PORT = 8790
-    private val PRIVATE = Regex("^(token|homeTok|acct|cid|base|profId|profName|profUuid|homeUsers|lastTab|seerrCookie|update.*|upd.*|crash.*|pin_.*|indexAt|rowsFollow.*)$")
+    private val PRIVATE = Regex("^(token|homeTok|acct|cid|base|profId|profName|profUuid|homeUsers|lastTab|seerrCookie|doorKey|doorLink|update.*|upd.*|crash.*|pin_.*|indexAt|rowsFollow.*)$")
 
     fun export(): String {
         val o = JSONObject()
@@ -187,7 +187,7 @@ class ShareScreen(a: MainActivity) : CanvasScreen(a) {
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
         fun centre(t: String, y: Float, p: android.graphics.Paint) = c.drawText(t, Kit.W / 2 - p.measureText(t) / 2, y, p)
         centre("Send settings to another TV", 260f, Kit.title)
-        centre("On the other TV: Settings, Customise, Get settings from another TV, and enter", 340f, Kit.bodyDim)
+        centre("On the other TV: Settings, Phone, doorbell & other TVs, Get settings from another TV, and enter", 340f, Kit.bodyDim)
         centre(code, 560f, Kit.big)
         centre(note, 680f, Kit.body)
         centre("Both TVs need to be on the same network. Sign-in and saved PINs are never sent. Back stops sharing.", 1000f, Kit.small)

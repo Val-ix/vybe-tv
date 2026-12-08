@@ -110,15 +110,18 @@ object Door {
     val up get() = SystemClock.uptimeMillis() < until
     fun dismiss() { until = 0; bmp = null; asked++ }
 
-    fun ring(pic: String, redraw: () -> Unit) {
+    /** [any]: from the doorbell link (which needs the TV's secret code), so any picture address is allowed. */
+    fun ring(pic: String, any: Boolean = false, redraw: () -> Unit) {
         if (!P.getBoolean("door", true)) return
-        if (pic.isEmpty()) { bmp = null; until = SystemClock.uptimeMillis() + 45000 }
+        // The link sends one message with the picture; adb sends the ring first, then the picture.
+        if (pic.isEmpty() || (any && !up)) { bmp = null; until = SystemClock.uptimeMillis() + 45000 }
         else if (!up) return // already closed by hand, or too long ago
         val me = ++asked
         redraw()
         App.ui.postDelayed({ if (!up) bmp = null; redraw() }, 46000)
         // Only ever Home Assistant's camera pictures.
-        if (!Regex("^https?://[^/?#@]+/api/camera_proxy/").containsMatchIn(pic)) return
+        if (!any && !Regex("^https?://[^/?#@]+/api/camera_proxy/").containsMatchIn(pic)) return
+        if (any && !Regex("^https?://").containsMatchIn(pic)) return
         App.io.execute {
             val b = try {
                 val c = URL(pic).openConnection() as HttpURLConnection

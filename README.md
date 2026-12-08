@@ -74,6 +74,9 @@ Vybe needs **Android 9 or newer**.
   - Lock private picture libraries with the Settings PIN.
   - A screensaver of your pictures for Android TV boxes that let you choose one (Fire TV only allows Amazon's).
 - **Show pages**: episodes, then the cast; the theme tune plays quietly; long descriptions open in a reader; rate films and shows with stars (saved to Plex).
+- **Two looks** (Settings → Look → Style): **Vybe**, or **Classic**, where each page takes its colour from the title, films and shows show their logo, show pages open on a Show tab with the seasons as posters, and the less-used buttons sit under ⋯. Going back to Vybe puts your own settings back.
+- **Scores**: every score the server has on film and show pages (IMDb, Rotten Tomatoes critics and audience, TMDB).
+- **Report a problem**: a QR code opens a new issue here with the last crash filled in, after server addresses, sign-in details and file names are taken out. Nothing is sent from the TV.
 - **Music**: song words in Now Playing, timed when the server has synced lyrics.
 - **Links**: `vybe://play/<id>`, `vybe://open/<id>` and `vybe://lib/<library number>` start or open things from Home Assistant or adb.
 - **Control from your phone**: Vybe shows up as a player in the Plex app's cast list on your home network. Pick something on the phone to play it on the TV, then pause, seek and skip from the phone.
@@ -136,14 +139,23 @@ password=your-password
 
 ## Optional: doorbell pop-up (Home Assistant)
 
-Vybe can show "Someone's at the door" over whatever is playing, with a camera picture. Home Assistant sends it through the Android TV integration's `androidtv.adb_command`:
+Vybe can show "Someone's at the door" over whatever is playing, with a camera picture. It works with any doorbell Home Assistant supports (Ring, Eufy, Reolink, Nest, Aqara and more).
+
+1. On the TV: **Settings → Phone, doorbell & other TVs → Doorbell link**. Vybe shows this TV's link (with a secret code) and a QR code.
+2. Scan the QR code with your phone and copy the text. It has two parts, with your TV's link already filled in:
+   - a `rest_command` for `configuration.yaml` (restart Home Assistant after adding it);
+   - an automation: change `event.front_door_ding` and `camera.front_door` to your doorbell's names (Settings → Entities).
+3. Press OK on the Doorbell link page and pick **Ring it now (test)** to see what it looks like.
+
+Give the TV a fixed address in your router so the link keeps working. Without the code, the TV ignores the request; **Make a new code** on that page replaces it. Anything else that can call a web address (Node-RED, Homey, a script) can use the same link: `http://<tv>:32500/doorbell?key=<code>&pic=<picture address>`.
+
+The doorbell needs Home Assistant (or another home hub) on your network: doorbell apps on their own, such as Ring's, can't reach a TV.
+
+Older way, still supported: Home Assistant's Android TV integration over ADB, with `androidtv.adb_command`:
 
 ```sh
-am broadcast -a io.github.valix.vybe.DOORBELL -p io.github.valix.vybe
 am broadcast -a io.github.valix.vybe.DOORBELL -p io.github.valix.vybe --es pic 'http://<home-assistant>:8123{{ state_attr("camera.doorbell", "entity_picture") }}'
 ```
-
-Only the shell (ADB) can send this broadcast, and Vybe only loads pictures from Home Assistant camera addresses (`/api/camera_proxy/…`). It can be switched off in Settings.
 
 ## Privacy
 

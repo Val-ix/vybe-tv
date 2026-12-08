@@ -117,7 +117,7 @@ class LockedBody(s: CanvasScreen, private val lib: String, private val title: St
         c.drawText(title, Kit.M, 160f, Kit.head)
         val y = Kit.H / 2 - 40
         Kit.round(c, Kit.W / 2 - 34, y - 20, 68f, 56f, 10f, Kit.SURF2)
-        Kit.ring.color = Kit.DIM; Kit.ring.alpha = 255; c.drawArc(Kit.W / 2 - 22, y - 52, Kit.W / 2 + 22, y - 8, 180f, 180f, false, Kit.ring); Kit.ring.color = Kit.LIME
+        Kit.ring.color = Kit.DIM; Kit.ring.alpha = 255; c.drawArc(Kit.W / 2 - 22, y - 52, Kit.W / 2 + 22, y - 8, 180f, 180f, false, Kit.ring); Kit.ring.color = Kit.FOCUS
         val t = "This library is locked"; c.drawText(t, (Kit.W - Kit.head.measureText(t)) / 2, y + 100, Kit.head)
         val u = if (App.touch) "Tap to enter the PIN" else "Press OK to enter the PIN"
         c.drawText(u, (Kit.W - Kit.bodyDim.measureText(u)) / 2, y + 146, Kit.bodyDim)

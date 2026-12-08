@@ -89,7 +89,7 @@ class LogScreen(a: MainActivity) : CanvasScreen(a) {
     override fun paint(c: Canvas, dt: Float, now: Long): Boolean {
         val busy = sy.step(dt)
         c.drawText("Logs", Kit.M, 80f, Kit.title)
-        c.drawText("Up and Down to scroll  ·  ☰ to delete them  ·  also in Android/data/io.github.valix.vybe/files/logs", Kit.M + Kit.title.measureText("Logs") + 30, 78f, Kit.small)
+        c.drawText("Up and Down to scroll  ·  ☰ to report or delete them  ·  also in Android/data/io.github.valix.vybe/files/logs", Kit.M + Kit.title.measureText("Logs") + 30, 78f, Kit.small)
         c.save(); c.clipRect(0f, 120f, Kit.W, Kit.H); c.translate(Kit.M, 130f - sy.v); page.draw(c); c.restore()
         return busy
     }
@@ -101,7 +101,8 @@ class LogScreen(a: MainActivity) : CanvasScreen(a) {
             KeyEvent.KEYCODE_DPAD_UP -> sy.to = (sy.to - 420f).coerceAtLeast(0f)
             KeyEvent.KEYCODE_DPAD_RIGHT -> sy.to = max
             KeyEvent.KEYCODE_DPAD_LEFT -> sy.to = 0f
-            KeyEvent.KEYCODE_MENU -> openMenu("Logs", listOf("Delete all logs and crash reports"), 0) { Logs.clear(); page = make(); sy.jump(0f); say("Logs deleted") }
+            KeyEvent.KEYCODE_MENU -> openMenu("Logs", listOf("Report a problem on GitHub", "Delete all logs and crash reports"), 0) { k ->
+                if (k == 0) act.push(ReportScreen(act)) else { Logs.clear(); page = make(); sy.jump(0f); say("Logs deleted") } }
             else -> return false
         }
         invalidate(); return true

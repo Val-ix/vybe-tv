@@ -1,5 +1,6 @@
 package io.github.valix.vybe
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -14,8 +15,11 @@ import kotlin.math.exp
 
 /** Colours, sizes and drawing helpers. Sizes are on a canvas 1080 high (1080 wide when upright): Kit.W x Kit.H. */
 object Kit {
-    val BG = Color.parseColor("#0B1113"); val SURF = Color.parseColor("#182226"); val SURF2 = Color.parseColor("#243237")
-    val TEXT = Color.parseColor("#F1F5F3"); val DIM = Color.parseColor("#93A3A5"); var LIME = Color.parseColor("#B8F04A"); private set; val INK = Color.parseColor("#10180A")
+    /** Style (Settings → Look): 0 Vybe (blue-black), 1 Classic (neutral charcoal greys). Needs a restart to change. */
+    val STYLE = App.prefs.getInt("style", 0).coerceIn(0, 1)
+    private fun tone(vybe: String, classic: String) = Color.parseColor(if (STYLE == 1) classic else vybe)
+    val BG = tone("#0B1113", "#1F1F1F"); val SURF = tone("#182226", "#303030"); val SURF2 = tone("#243237", "#414141")
+    val TEXT = tone("#F1F5F3", "#EEEEEE"); val DIM = tone("#93A3A5", "#A6A6A6"); var LIME = Color.parseColor("#B8F04A"); private set; val INK = Color.parseColor("#10180A")
     /** Poster size (Settings → Customise): small fits 8 across, normal 7, large 6. Needs a restart to change. */
     private val PS = App.prefs.getInt("posterSize", 1).coerceIn(0, 2)
     val PW = intArrayOf(196, 230, 270)[PS]; val PH = intArrayOf(294, 345, 405)[PS]; val WW = intArrayOf(354, 416, 488)[PS]; val WH = intArrayOf(199, 234, 275)[PS]
@@ -47,9 +51,12 @@ object Kit {
 
     /** The highlight colour, chosen in Settings. All of them are light, so dark text stays readable on them. */
     val ACCENTS = listOf("Lime" to "#B8F04A", "Sky blue" to "#7CCBFF", "Orange" to "#FFB65C", "Pink" to "#FF9CCB", "Lilac" to "#C9B2FF", "Mint" to "#6FE3C1", "Yellow" to "#FFE066", "White" to "#E9EEF0", "Gold" to "#E5A00D")
+    /** The focus outline: the highlight colour, or white in the Classic style. */
+    val FOCUS get() = if (STYLE == 1) Color.WHITE else LIME
     fun accent(i: Int) {
         LIME = Color.parseColor(ACCENTS[i.coerceIn(0, ACCENTS.size - 1)].second)
-        ring.color = LIME; meta.color = LIME; big.color = LIME
+        // Classic outlines the focused card in white, as most TV apps do; the colour stays on buttons and bars.
+        ring.color = FOCUS; meta.color = if (STYLE == 1) TEXT else LIME; big.color = LIME
     }
 
     fun round(c: Canvas, x: Float, y: Float, w: Float, h: Float, r: Float, color: Int) { fill.color = color; c.drawRoundRect(x, y, x + w, y + h, r, r, fill) }
@@ -120,7 +127,7 @@ object Kit {
         return if (Opt.clock12) String.format("%d:%02d%s", if (h % 12 == 0) 12 else h % 12, m, if (h < 12) "am" else "pm") else String.format("%02d:%02d", h, m)
     }
     fun hmIn(ms: Long): String { val c = java.util.Calendar.getInstance(); c.timeInMillis += ms; return hm(c) }
-    fun hasScores(i: Item) = Opt.scores && (i.critic > 0f && i.criticImg.contains("://") || i.audience > 0f && i.audienceImg.contains("://"))
+    fun hasScores(i: Item) = Opt.scores && (i.ratings.isNotEmpty() || i.critic > 0f && i.criticImg.contains("://") || i.audience > 0f && i.audienceImg.contains("://"))
     private val badgeTxt = tp(21f, INK, Typeface.create("sans-serif-black", Typeface.BOLD))
     private val scoreTxt = tp(24f, TEXT, med)
     /** IMDb, Rotten Tomatoes (critics and audience) and TMDB as small badges with their scores, left to right from x. Returns the width used. */
@@ -163,8 +170,14 @@ object Kit {
                 }
             }
         }
-        one(i.critic, i.criticImg, false)
-        if (i.audienceImg != i.criticImg || i.audience != i.critic) one(i.audience, i.audienceImg, true)
+        if (i.ratings.isNotEmpty()) {
+            // All the scores the server has, in a fixed order: IMDb, Rotten Tomatoes critics then audience, TMDB.
+            fun rank(t: Triple<String, Float, Boolean>) = when { t.first.startsWith("imdb") -> 0; t.first.startsWith("rotten") -> if (t.third) 2 else 1; t.first.startsWith("themoviedb") -> 3; else -> 4 }
+            for (t in i.ratings.sortedBy { rank(it) }) one(t.second, t.first, t.third)
+        } else {
+            one(i.critic, i.criticImg, false)
+            if (i.audienceImg != i.criticImg || i.audience != i.critic) one(i.audience, i.audienceImg, true)
+        }
         return x - x0
     }
     /** Upright: darkens a full-width picture behind text (0..[h]) and fades its foot into the page, so the words stay readable. */
@@ -290,14 +303,47 @@ class Backdrop(private val screen: CanvasScreen) {
         App.ui.removeCallbacks(load)
         if (key.isNotEmpty() && Img.peek(key) == null) App.ui.postDelayed(load, wait)
     }
-    fun draw(c: Canvas, dt: Float): Boolean {
+
+    // Classic: one full-screen layer of four blended colours (Plex's own for the title, else the picture's corners).
+    // It only changes once the remote has rested, and fades by mixing the colours, never by stacking layers.
+    private var tFrom = IntArray(4) { Kit.BG }; private var tTo = IntArray(4) { Kit.BG }; private var ta = 1f
+    private var given = false; private var tNext: IntArray? = null
+    private val mix = IntArray(4); private val shown = IntArray(4); private var mixBmp: Bitmap? = null
+    private val tSettle = Runnable { tNext?.let { setTint(it) }; screen.invalidate() }
+    private fun setTint(t: IntArray) { if (t.contentEquals(tTo)) return; for (k in 0..3) tFrom[k] = if (shown[k] != 0) shown[k] else tTo[k]; tTo = t.copyOf(); ta = 0f }
+    /** Plex's colours for the title on screen; [wait] lets the remote settle first. */
+    fun tint(t: IntArray?, wait: Long = 220) {
+        if (Kit.STYLE != 1 || t == null) return
+        given = true
+        // Plex's colours are made for its own darker overlay: dim them a little so white writing stays crisp.
+        val d = IntArray(4) { k -> val v = t[k]; Color.rgb(((v shr 16) and 255) * 4 / 5, ((v shr 8) and 255) * 4 / 5, (v and 255) * 4 / 5) }
+        tNext = d; App.ui.removeCallbacks(tSettle)
+        if (wait <= 0) { setTint(d); screen.invalidate() } else App.ui.postDelayed(tSettle, wait)
+    }
+    private fun lerp(x: Int, y: Int, f: Float): Int {
+        fun ch(s: Int) = ((((x shr s) and 255) * (1 - f) + ((y shr s) and 255) * f).toInt() shl s)
+        return -0x1000000 or ch(16) or ch(8) or ch(0)
+    }
+
+    /** [artToo] false: Classic's tint only, for Home without its banner. */
+    fun draw(c: Canvas, dt: Float, artToo: Boolean = true): Boolean {
         if (Opt.background != 0) return false
         val p = if (want.isEmpty()) null else Img.peek(want)
         if (p !== cur && (p != null || Img.failed(want))) { old = cur; cur = p; a = 0f }
         if (a < 1f) a = (a + dt * 4.5f).coerceAtMost(1f) else old = null
+        var busy = a < 1f
+        if (Kit.STYLE == 1) {
+            if (!given) cur?.blur?.let { setTint(it) }
+            if (ta < 1f) { ta = (ta + dt * 4.5f).coerceAtMost(1f); busy = true }
+            for (k in 0..3) mix[k] = lerp(tFrom[k], tTo[k], ta)
+            val b = mixBmp ?: Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).also { mixBmp = it }
+            if (!mix.contentEquals(shown)) { b.setPixels(mix, 0, 2, 0, 0, 2, 2); mix.copyInto(shown) }
+            Kit.rf.set(0f, 0f, Kit.W, Kit.H); Kit.pic.shader = null; Kit.pic.alpha = 255; c.drawBitmap(b, null, Kit.rf, Kit.pic)
+        }
+        if (!artToo) return busy
         val x = (Kit.W - Img.AW).toFloat()
         old?.let { Kit.pic.shader = null; Kit.pic.alpha = ((1 - a) * 255).toInt(); c.drawBitmap(it.bmp, x, 0f, Kit.pic) }
         cur?.let { Kit.pic.shader = null; Kit.pic.alpha = (a * 255).toInt(); c.drawBitmap(it.bmp, x, 0f, Kit.pic) }
-        return a < 1f
+        return busy
     }
 }

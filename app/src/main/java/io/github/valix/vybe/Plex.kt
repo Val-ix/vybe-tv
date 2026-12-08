@@ -43,6 +43,12 @@ class Item {
     var parentId = ""; var grandId = ""; var grandTitle = ""; var parentTitle = ""; var grandThumb = ""; var parentThumb = ""; var grandArt = ""
     var agent = ""; var hidden = 0; var size = 0; var aired = ""; var sectionId = ""; var subtype = ""
     /** Critic and audience scores with where they come from (Plex's ratingImage, e.g. imdb://image.rating). */
+    /** The title as artwork (Plex clearLogo), when the server has one. */
+    var logo = ""
+    /** Plex's four page colours for this title (top-left, top-right, bottom-left, bottom-right), for the Classic tint. */
+    var blur: IntArray? = null
+    /** Every score the server has (Plex's Rating list): image like imdb://image.rating, value, critic or audience. */
+    val ratings = ArrayList<Triple<String, Float, Boolean>>()
     var critic = 0f; var criticImg = ""; var audience = 0f; var audienceImg = ""; var addedAt = 0L
     /** Actor pages: the year under every title, shows too. */
     var yearLine = false
@@ -133,10 +139,10 @@ class Hub(val title: String, val type: String, val key: String, val items: List<
 class Unauthorized : IOException("Sign-in needed")
 
 object Plex {
-    const val LITE = "excludeElements=Media,Image,UltraBlurColors,Guid,Rating,Director,Writer,Role,Producer,Country,Genre,Collection,Field,Label"
+    const val LITE = "excludeElements=Media,Image,Guid,Rating,Director,Writer,Role,Producer,Country,Genre,Collection,Field,Label"
     const val LITER = "$LITE&excludeFields=summary,tagline,file"
     /** For music and pictures: keeps the file details, drops the rest. */
-    const val MEDIA = "excludeElements=Image,UltraBlurColors,Guid,Rating,Genre,Field,Label,Mood,Style,Director,Writer,Role,Producer,Country,Collection&excludeFields=summary,tagline,file"
+    const val MEDIA = "excludeElements=Image,Guid,Rating,Genre,Field,Label,Mood,Style,Director,Writer,Role,Producer,Country,Collection&excludeFields=summary,tagline,file"
     /** The music library's number. */
     var music = ""
     const val PLAYLISTS = "/playlists?playlistType=video&sort=titleSort"
@@ -360,6 +366,12 @@ object Plex {
                     i.roles.add(p)
                 }
                 "Genre" -> r.arr { r.obj { k -> if (k == "tag") i.genres.add(r.str()) else r.skipValue() } }
+                "UltraBlurColors" -> { val b = IntArray(4); var n = 0
+                    r.obj { k -> val v = (r.str().toLongOrNull(16) ?: -1L); val at = when (k) { "topLeft" -> 0; "topRight" -> 1; "bottomLeft" -> 2; "bottomRight" -> 3; else -> -1 }
+                        if (at >= 0 && v >= 0) { b[at] = (0xFF000000 or v).toInt(); n++ } }
+                    if (n == 4) i.blur = b }
+                "Rating" -> r.arr { var im = ""; var v = 0f; var au = true; r.obj { k -> when (k) { "image" -> im = r.str(); "value" -> v = r.str().toFloatOrNull() ?: 0f; "type" -> au = r.str() != "critic"; else -> r.skipValue() } }; if (v > 0f && im.contains("://")) i.ratings.add(Triple(im, v, au)) }
+                "Image" -> r.arr { var t = ""; var u = ""; r.obj { k -> when (k) { "type" -> t = r.str(); "url" -> u = r.str(); else -> r.skipValue() } }; if (t == "clearLogo") i.logo = u }
                 "Director" -> r.arr { r.obj { k -> if (k == "tag") i.directors.add(r.str()) else r.skipValue() } }
                 else -> r.skipValue()
             }

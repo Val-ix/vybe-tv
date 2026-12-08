@@ -207,7 +207,8 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
         if (i == null) { heroText = null; return }
         heroTitle = Kit.cut(i.line1, Kit.title, Kit.TW); heroMeta = Kit.meta(i)
         heroText = Kit.para(i.summary, Kit.body, minOf(960, (Kit.W - 2 * Kit.M).toInt()), if (Kit.hasScores(i)) 2 else 3)
-        back.aim(i.artKey)
+        // Classic Home without its banner needs only the colours, which come with the row: no picture to fetch.
+        if (Kit.STYLE == 1 && Opt.banner == 2 && i.blur != null) back.tint(i.blur) else { back.aim(i.artKey); back.tint(i.blur) }
         App.ui.removeCallbacks(wake)
         if (moved && live.getOrNull(sel)?.cw == true) App.ui.postDelayed(wake, 900)
     }
@@ -222,7 +223,7 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
         val bn = if (up && App.phone) 2 else Opt.banner   // upright phones go straight to the rows
         val top = intArrayOf(440, 300, 110)[bn]
         c.save(); c.translate(0f, -lift)
-        busy = (if (bn == 2) false else back.draw(c, dt)) || busy
+        busy = (if (bn == 2) (Kit.STYLE == 1 && back.draw(c, dt, false)) else back.draw(c, dt)) || busy
         if (up && bn < 2) Kit.scrim(c, top + 20f)
         if (heroItem != null && bn < 2) {
             c.drawText(heroTitle, Kit.M, 212f, Kit.title)
@@ -263,7 +264,7 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
         }
         c.restore()
         // Upright, the page slides under the top bar, which gains a background as it does.
-        if (up && (sy.v > 0f || bn == 2)) { Kit.fill.color = (((if (bn == 2) 1f else (sy.v / 120f).coerceAtMost(1f)) * 255).toInt() shl 24) or (Kit.BG and 0xFFFFFF); c.drawRect(0f, 0f, Kit.W, 110f, Kit.fill) }
+        if (up && (sy.v > 0f || bn == 2)) { Kit.fill.color = (((if (bn == 2) 1f else (sy.v / 120f).coerceAtMost(1f)) * 255).toInt() shl 24) or (if (Kit.STYLE == 1) 0 else Kit.BG and 0xFFFFFF); c.drawRect(0f, 0f, Kit.W, 110f, Kit.fill) }
         return busy
     }
 

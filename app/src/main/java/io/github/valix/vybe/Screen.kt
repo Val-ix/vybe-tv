@@ -147,7 +147,7 @@ class Menu(title: String, labels: List<String>, var sel: Int, val pick: (Int) ->
         val busy = sy.step(dt) or inn.step(dt, 22f)
         val x = left + inn.v; val r = Kit.W - 40
         Kit.fill.color = 0x66000000; c.drawRect(0f, 0f, x, Kit.H, Kit.fill)
-        Kit.fill.color = 0xF2121A1D.toInt(); c.drawRect(x, 0f, 2000f, Kit.H, Kit.fill)
+        Kit.fill.color = if (Kit.STYLE == 1) 0xF5101010.toInt() else 0xF2121A1D.toInt(); c.drawRect(x, 0f, 2000f, Kit.H, Kit.fill)
         c.drawText(Kit.cut(head, Kit.head, r - x - 70), x + 56, 104f, Kit.head)
         if (sub.isNotEmpty()) c.drawText(Kit.cut(sub, Kit.small, r - x - 70), x + 56, 142f, Kit.small)
         val scr = CanvasScreen.drawing
@@ -159,7 +159,7 @@ class Menu(title: String, labels: List<String>, var sel: Int, val pick: (Int) ->
             if (y < TOP - ROW || y > Kit.H) continue
             CanvasScreen.hit(c, x + 28, y, r - x - 28, 64f) { sel = i }
             val on = i == sel
-            if (on) Kit.round(c, x + 28, y, r - x - 28, 64f, 32f, Kit.LIME)
+            if (on) Kit.round(c, x + 28, y, r - x - 28, 64f, 32f, if (Kit.STYLE == 1) Kit.TEXT else Kit.LIME)
             val tp = if (on) Kit.btnOn else Kit.btn
             var end = r - 28
             if (more[i]) { Icons.draw(c, "More", end - 6, y + 32, if (on) Kit.INK else Kit.DIM, .7f); end -= 40 }
@@ -171,7 +171,7 @@ class Menu(title: String, labels: List<String>, var sel: Int, val pick: (Int) ->
             var tx = x + 84
             val sw = swatch?.getOrNull(i)
             if (sw != null) {
-                if (i == mark) { Kit.ring.color = if (on) Kit.INK else Kit.TEXT; c.drawCircle(x + 80, y + 32, 21f, Kit.ring); Kit.ring.color = Kit.LIME }
+                if (i == mark) { Kit.ring.color = if (on) Kit.INK else Kit.TEXT; c.drawCircle(x + 80, y + 32, 21f, Kit.ring); Kit.ring.color = Kit.FOCUS }
                 if (on) { Kit.fill.color = Kit.INK; c.drawCircle(x + 80, y + 32, 16.5f, Kit.fill) }
                 Kit.fill.color = sw; c.drawCircle(x + 80, y + 32, 14f, Kit.fill); tx = x + 120
             } else if (i == mark) { Kit.fill.color = if (on) Kit.INK else Kit.LIME; c.drawCircle(x + 60, y + 32, 7f, Kit.fill) }

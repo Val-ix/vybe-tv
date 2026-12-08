@@ -86,6 +86,7 @@ object Opt {
 }
 
 private val SIZES = listOf("Smaller", "Normal", "Larger")
+private val STYLES = listOf("Vybe", "Classic")
 private val POSTERS = listOf("Small (8 across)", "Normal (7 across)", "Large (6 across)")
 private val BACKS = listOf("Title artwork", "Plain dark", "Black")
 private val BANNERS = listOf("Large", "Small", "Off")
@@ -120,6 +121,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         },
         Opt2("Saved PINs", { val n = Pins.count(); if (n == 0) "None" else "$n saved  (press to forget)" }) { Pins.forgetAll(); s.say("Saved PINs forgotten") },
         // ---- Customise
+        Opt2("Style", { STYLES[Kit.STYLE] }) { pick("Style", STYLES, Kit.STYLE) { k -> if (k != Kit.STYLE) setStyle(k) } },
         Opt2("Text size", { SIZES[Opt.textSize] }) { pick("Text size", SIZES, Opt.textSize) { k -> App.prefs.edit().putInt("textSize", k).commit(); restartSoon() } },
         Opt2("Poster size", { POSTERS[Opt.posterSize] }) { pick("Poster size", POSTERS, Opt.posterSize) { k -> App.prefs.edit().putInt("posterSize", k).commit(); restartSoon() } },
         Opt2("On posters", { listOf(Opt.bWatched, Opt.bCount, Opt.bProgress, Opt.bNew).count { it }.let { if (it == 4) "Everything" else "$it of 4" } }) { marks() },
@@ -171,6 +173,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         flip("Even out the volume", "musicLevel", true),
         Opt2("Fade between songs", { if (Opt.musicFade == 0) "Off" else "${Opt.musicFade} seconds" }) { val o = listOf(0, 2, 4, 6, 8); pick("Fade between songs", o.map { if (it == 0) "Off" else "$it seconds" }, o.indexOf(Opt.musicFade).coerceAtLeast(0)) { k -> P.edit().putInt("musicFade", o[k]).apply() } },
         flip("Show the doorbell over films", "door", true),
+        Opt2("Doorbell link", { if (DoorLink.on) "On" else "Off" }) { act.push(DoorScreen(act)) },
         Opt2("Libraries", { m.libState }) { m.libSettings() },
         Opt2("Home rows", { "Press to put back the usual rows" }) { RowPlan.reset(); m.restart(); s.say("Home rows reset") },
         Opt2("Plex server", { Conn.name.ifEmpty { "This one" } }) { pickServer() },
@@ -184,9 +187,17 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
             if (u.indexOf(':', 7) < 0) u += ":32400"
             Plex.saveServer(u); m.restart()
         } },
-        Opt2("Seerr address", { Seerr.base }) { ask("Seerr address", Seerr.base) { t ->
-            P.edit().putString("seerr", (if (t.isEmpty() || t.startsWith("http")) t else "http://$t").trimEnd('/')).apply(); Seerr.forget()
-        } },
+        Opt2("Seerr address", { Seerr.label }) {
+            // Nothing typed: look for it first (Plex machine, then this network); typing stays for Seerr outside the house.
+            s.openMenu("Seerr address", listOf("Search for Seerr", "Type the address"), 0) { k ->
+                if (k == 1) ask("Seerr address", App.prefs.getString("seerr", "")!!) { t ->
+                    P.edit().putString("seerr", (if (t.isEmpty() || t.startsWith("http")) t else "http://$t").trimEnd('/')).apply(); Seerr.forget()
+                } else {
+                    s.say("Looking for Seerr…")
+                    App.io.execute { val u = Seerr.search(); App.ui.post { s.say(if (u != null) "Found Seerr at $u" else "No Seerr on this network. Type its address instead"); s.invalidate() } }
+                }
+            }
+        },
         Opt2("Plex sign-in", { if (Plex.token.isNotEmpty() || Profile.home.isNotEmpty()) "Signed in  (press to sign out)" else "Not needed at home" }) {
             if (Plex.token.isNotEmpty() || Profile.home.isNotEmpty()) { Profile.signOut(); m.restart() } else act.push(SignInScreen(act, true))
         },
@@ -197,6 +208,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         flip("Save crash reports", "crashReports", true),
         flip("Debug logging", "debugLog", false),
         flip("Stats for nerds", "nerdStats", false),
+        Opt2("Report a problem", { val n = Logs.crashes().size; if (n == 0) "" else "Includes the last crash" }) { act.push(ReportScreen(act)) },
         Opt2("View logs", { val n = Logs.crashes().size; if (n == 0) "No crashes" else if (n == 1) "1 crash report" else "$n crash reports" }) { act.push(LogScreen(act)) },
         Opt2("About", { "Vybe ${BuildConfig.VERSION_NAME}" }) { act.push(AboutScreen(act)) })
 
@@ -233,7 +245,22 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
             }
         }
     }
-    private fun restartSoon() { s.say("Restarting Vybe to use the new size…"); App.ui.postDelayed({ Share.restart(act) }, 1200) }
+    private fun restartSoon(what: String = "size") { s.say("Restarting Vybe to use the new $what…"); App.ui.postDelayed({ Share.restart(act) }, 1200) }
+
+    /** Classic sets several Look settings at once and keeps the old ones, so going back to Vybe puts them back. */
+    private fun setStyle(k: Int) {
+        val e = P.edit()
+        if (k == 1) {
+            App.prefs.edit().putString("styleSaved", listOf(P.getInt("accent", 0), Opt.background, Opt.banner, if (Opt.iconButtons) 1 else 0, Opt.cwLook).joinToString(",")).apply()
+            e.putInt("accent", Kit.ACCENTS.indexOfFirst { it.first == "Gold" }.coerceAtLeast(0)).putInt("background", 0).putInt("banner", 2).putBoolean("iconButtons", true).putInt("cwLook", 0)
+        } else {
+            val v = (App.prefs.getString("styleSaved", "") ?: "").split(",").mapNotNull { it.toIntOrNull() }
+            if (v.size == 5) e.putInt("accent", v[0]).putInt("background", v[1]).putInt("banner", v[2]).putBoolean("iconButtons", v[3] == 1).putInt("cwLook", v[4])
+        }
+        e.commit()
+        App.prefs.edit().putInt("style", k).commit()
+        restartSoon("style")
+    }
     private fun marks() {
         val keys = listOf("bWatched" to "Watched ticks", "bCount" to "Unwatched episode counts", "bProgress" to "Progress bars", "bNew" to "NEW on fresh episodes")
         val vals = listOf(Opt.bWatched, Opt.bCount, Opt.bProgress, Opt.bNew)
@@ -301,6 +328,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         "Plex server" to "Which server Vybe uses: your own, or one someone has shared with your Plex account. Vybe also keeps the server's other addresses and switches to one by itself if the usual one stops answering.",
         "Lock Settings with a PIN" to "Asks for a PIN before Settings opens (and, if you choose, before switching user), so children can't change things. Asked once each time Vybe is opened.",
         "Dolby and DTS sound" to "Normally Dolby and DTS go to your TV or soundbar untouched. If yours struggles with some of them (no sound, crackles, drop-outs), decode them on the stick instead. Night mode and Clearer voices do this anyway while they're on.",
+        "Style" to "Vybe is the usual look. Classic uses lighter grey with gold highlights, a white outline on the chosen poster, artwork behind pages, Home without the big banner, and icon buttons. Going back to Vybe puts your own choices back. Vybe restarts to change it.",
         "Text size" to "Makes all the writing smaller or larger, for reading from further away. Vybe restarts to change it.",
         "Poster size" to "How big posters are: small fits 8 across a library, normal 7, large 6. Vybe restarts to change it.",
         "On posters" to "Choose which marks appear on posters: watched ticks, how many episodes are left, progress bars and NEW labels.",
@@ -338,6 +366,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         "Song words in Now Playing" to "Shows a song's words beside the queue while music plays, in time with the song when the server has timed words.",
         "Sound delay" to "Moves the sound earlier or later if it doesn't match lips. Set it while playing from the Sound button; press here to clear it.",
         "Show the doorbell over films" to "When the doorbell rings, show who's there over whatever is playing.",
+        "Doorbell link" to "Lets Home Assistant (or another home hub) ring the doorbell on this TV, for any doorbell it knows: Ring, Eufy, Reolink, Nest and more. Shows a QR code with what to paste into Home Assistant.",
         "Slideshows" to "How long each picture stays, how one changes to the next, a slow pan and zoom, music to play along, and whether videos play.",
         "Screensaver for the whole TV" to "Your pictures as the TV's screensaver, when nothing has happened for a while: favourites, On this day, or a library.",
         "Picture libraries that need the PIN" to "These picture libraries ask for the Settings PIN before they open, and their rows stay off Home until it's given. Asked once each time Vybe is opened.",
@@ -350,40 +379,41 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         "Saved PINs" to "PINs remembered on this TV, so those people aren't asked again. Press to forget them all.",
         "Plex sign-in" to "Your Plex account, used to reach your server and switch between people. Press to sign out.",
         "Plex server address" to "The address of your Plex server. Set by itself when you sign in; change it only if it moves.",
-        "Seerr address" to "Where your Seerr or Overseerr is, for requesting films and shows you don't have yet.",
+        "Seerr address" to "Where your Seerr or Overseerr is, for requesting films and shows you don't have yet. Vybe looks for it by itself on your network; type it only if your Seerr is somewhere else, such as a web address for use away from home. You sign in to it with your Plex account, nothing extra.",
         "About" to "Version, what's new and the remote's buttons.",
         "Check for updates" to "Looks for a newer Vybe on its GitHub page and offers to install it. Android asks you to confirm.",
         "Check for updates automatically" to "Looks once a day when the app opens and tells you if there's a newer version. Nothing else is sent.",
         "Save crash reports" to "If Vybe ever closes by itself, keep a note of what went wrong. Kept on this TV only; see View logs.",
         "Stats for nerds" to "While playing, shows the technical details in the top corner: direct play or converted, codecs, resolution, frame rate, HDR, decoders, dropped frames, buffer and download speed. Also in the player's More menu.",
         "Debug logging" to "Keep a detailed record of what the app does, to help track down a problem. Leave off normally.",
-        "View logs" to "Read the crash reports and the log on screen. Press ☰ there to delete them.")
+        "View logs" to "Read the crash reports and the log on screen. Press ☰ there to delete them.",
+        "Report a problem" to "Shows a QR code. Scan it with your phone to open a new issue on Vybe's GitHub page, with any crash already filled in. You see everything before it's sent, and server addresses, sign-in details and file names are taken out.")
 
     /** Categories down the left; the chosen one's settings in the middle; the highlighted setting explained on the right. */
     private val groups = listOf(
-        "Customise" to listOf("Text size", "Poster size", "On posters", "Scores (IMDb, Rotten Tomatoes)", "Background", "Home banner", "Start page", "Player buttons", "Left and Right jump", "☰ while playing opens", "Screensaver", "Separate settings for each person", "Send settings to another TV", "Get settings from another TV"),
-        "Look" to listOf("Highlight colour", "24-hour clock", "Buttons on film and show pages", "Continue watching shows", "Continue watching titles"),
-        "Playing" to listOf("Match the TV to each film's frame rate", "Play next episode automatically", "Countdown before the next episode", "Ask if you're still watching after 3 episodes", "Skip intros automatically", "Skip credits automatically", "Night mode", "Clearer voices", "Theme music on show pages", "Control from your phone", "Show the doorbell over films"),
-        "Subtitles & sound" to listOf("Subtitle look", "Languages", "Subtitle size", "Subtitles on a dark box", "Sound delay", "Dolby and DTS sound"),
+        "Look" to listOf("Style", "Text size", "Poster size", "On posters", "Scores (IMDb, Rotten Tomatoes)", "Highlight colour", "Background", "Buttons on film and show pages", "24-hour clock", "Screensaver"),
+        "Home & libraries" to listOf("Start page", "Home banner", "Continue watching shows", "Continue watching titles", "Libraries", "Home rows", "Rebuild search list", "Clear saved pictures"),
+        "Playing" to listOf("Match the TV to each film's frame rate", "Play next episode automatically", "Countdown before the next episode", "Ask if you're still watching after 3 episodes", "Skip intros automatically", "Skip credits automatically", "Theme music on show pages"),
+        "Player controls" to listOf("Player buttons", "Left and Right jump", "☰ while playing opens", "Stats for nerds"),
+        "Subtitles & sound" to listOf("Subtitle look", "Languages", "Subtitle size", "Subtitles on a dark box", "Sound delay", "Dolby and DTS sound", "Night mode", "Clearer voices"),
         "Music" to listOf("Even out the volume", "Fade between songs", "Song words in Now Playing"),
         "Pictures" to listOf("Slideshows", "Screensaver for the whole TV", "Picture libraries that need the PIN"),
-        "Home & libraries" to listOf("Libraries", "Home rows", "Rebuild search list", "Clear saved pictures"),
-        "People" to listOf("Switch user", "When the app opens", "Saved PINs", "Lock Settings with a PIN", "Plex sign-in"),
+        "People" to listOf("Switch user", "When the app opens", "Saved PINs", "Separate settings for each person", "Lock Settings with a PIN", "Plex sign-in"),
+        "Phone, doorbell & other TVs" to listOf("Control from your phone", "Show the doorbell over films", "Doorbell link", "Send settings to another TV", "Get settings from another TV"),
         "Server" to listOf("Plex server", "Plex server address", "Seerr address"),
-        "Updates & help" to listOf("Check for updates", "Check for updates automatically", "Save crash reports", "Stats for nerds", "Debug logging", "View logs"),
-        "About" to listOf("About"))
+        "Updates & help" to listOf("About", "Check for updates", "Check for updates automatically", "Save crash reports", "Debug logging", "View logs", "Report a problem"))
     private val blurb = mapOf(
-        "Customise" to "Make Vybe look and work the way you like: sizes, posters, the Home banner, the player's buttons and more.",
-        "Look" to "Colours, the clock, and how Continue watching looks.",
+        "Look" to "Sizes, posters, colours, the background and the clock: how Vybe looks.",
+        "Home & libraries" to "Where Vybe opens, the Home banner and rows, Continue watching, and which libraries you see.",
         "Playing" to "What happens while a film or episode plays.",
-        "Subtitles & sound" to "How subtitles look, which languages you prefer, and keeping the sound in step.",
+        "Player controls" to "The buttons and keys while something plays, and the technical details for the curious.",
+        "Subtitles & sound" to "How subtitles look, which languages you prefer, keeping the sound in step, and evening out loud and quiet parts.",
         "Music" to "How music sounds from one song to the next, and the song words.",
         "Pictures" to "Slideshows, your pictures as the TV's screensaver, and locking private picture libraries.",
-        "Home & libraries" to "Which libraries and rows you see, and the search list.",
-        "People" to "Who's watching, their PINs, and signing in to Plex.",
+        "People" to "Who's watching, their PINs and own settings, and signing in to Plex.",
+        "Phone, doorbell & other TVs" to "Control Vybe from the Plex app on your phone, the doorbell from Home Assistant, and copying settings between TVs.",
         "Server" to "Where your Plex and Seerr servers are.",
-        "Updates & help" to "New versions of Vybe, crash reports and logs.",
-        "About" to "The version you have and what's new in it.")
+        "Updates & help" to "The version you have and what's new, new versions of Vybe, crash reports and logs.")
     private val cats: List<Pair<String, List<Opt2>>>
     init {
         val used = HashSet<String>()
@@ -515,9 +545,13 @@ class AboutScreen(a: MainActivity) : CanvasScreen(a) {
         "While playing: Left/Right seek, Down for the control bar, Down again for chapters, Down again for the cast, ☰ for everything else.")
     /** Only what is new in this version. */
     private val news = listOf(
-        "Show pages now list the cast under the episodes.",
-        "At the end of an episode, the next one counts down and plays by itself (when Play next episode automatically is on), with its picture and title above the button. OK plays it now, Back keeps watching.",
-        "Stats for nerds: turn on in Settings or the player's More menu to see how a film is playing: direct or converted, codecs, resolution, HDR, decoders, dropped frames, buffer and download speed.")
+        "Report a problem (Settings, Updates & help, or ☰ in View logs) shows a QR code. Scan it with your phone to open a new issue on Vybe's GitHub page with the last crash already filled in. You see it all before sending, and server addresses, sign-in details and file names are taken out.",
+        "Doorbell link (Settings, Phone, doorbell & other TVs): Home Assistant can show who's at the door over whatever is playing, for any doorbell it knows (Ring, Eufy, Reolink, Nest...). A QR code gives you what to paste in.",
+        "Seerr is found by itself on your network, and remembers its outside address for when you're away. Settings, Server, Seerr address can search again.",
+        "Tidier pages: room between an actor's picture and their titles, and under the buttons in libraries; show pages close the gap under short descriptions; the side menu fits without cutting off Settings.",
+        "A new look to choose: Settings, Look, Style, Classic. Each page takes its colour from the title, films and shows show their logo, and show pages open on a Show tab with the seasons as posters. Choosing Vybe again puts your own settings back.",
+        "Film and show pages show every score your server has: IMDb, Rotten Tomatoes critics and audience, and TMDB.",
+        "Settings are grouped more simply: Look, Home & libraries, Playing, Player controls, Subtitles & sound, Music, Pictures, People, Phone, doorbell & other TVs, Server, and Updates & help.")
     private val texts = news.map { Kit.para(it, Kit.body, minOf(1640, (Kit.W - 2 * Kit.M).toInt()), 4) }
     private val sy = Glide()
     private val tall: Float

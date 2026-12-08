@@ -842,7 +842,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             else { Kit.fill.color = Kit.SURF2; c.drawCircle(cx, top + r, r, Kit.fill); val n = w.title.take(1); c.drawText(n, cx - Kit.head.measureText(n) / 2, top + r + 12, Kit.head) }
             CanvasScreen.hit(c, cx - r, top, CAST_D, CAST_D + 40f) { ctlRow = 3; castAt = i; peek(HOLD) }
             val sel = on && i == castAt
-            if (sel) { Kit.ring.color = Kit.LIME; c.drawCircle(cx, top + r, r + 6, Kit.ring) }
+            if (sel) { Kit.ring.color = Kit.FOCUS; c.drawCircle(cx, top + r, r + 6, Kit.ring) }
             val nm = Kit.cut(w.title, Kit.label, CAST_STEP - 16); c.drawText(nm, cx - Kit.label.measureText(nm) / 2, top + CAST_D + 32, Kit.label)
             if (w.contentRating.isNotEmpty()) { val ro = Kit.cut(w.contentRating, Kit.small, CAST_STEP - 16); c.drawText(ro, cx - Kit.small.measureText(ro) / 2, top + CAST_D + 58, Kit.small) }
         }
@@ -981,7 +981,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             else { Kit.round(c, x, top, CH_W, CH_H, 10f, Kit.SURF2); val n = "${i + 1}"; c.drawText(n, x + CH_W / 2 - Kit.head.measureText(n) / 2, top + CH_H / 2 + 12, Kit.head) }
             CanvasScreen.hit(c, x, top, CH_W, CH_H) { ctlRow = 2; chAt = i; peek(HOLD) }
             if (i == now) Kit.round(c, x, top + CH_H - 6, CH_W, 6f, 3f, Kit.LIME)
-            if (on && i == chAt) { Kit.ring.color = Kit.LIME; c.drawRoundRect(x - 5, top - 5, x + CH_W + 5, top + CH_H + 5, 14f, 14f, Kit.ring) }
+            if (on && i == chAt) { Kit.ring.color = Kit.FOCUS; c.drawRoundRect(x - 5, top - 5, x + CH_W + 5, top + CH_H + 5, 14f, 14f, Kit.ring) }
             val t = Kit.clock(ch.start) + (if (ch.title.isEmpty() || ch.title.startsWith("Chapter")) "" else "  " + ch.title)
             c.drawText(Kit.cut(t, Kit.small, CH_W), x, top + CH_H + 32, if (on && i == chAt) Kit.label else Kit.small)
         }
@@ -1228,7 +1228,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         Kit.fill.color = 0x88000000.toInt(); c.drawCircle(bx, byy, 40f, Kit.fill)
         Kit.ring.color = Kit.TEXT; Kit.ring.strokeWidth = 5f
         c.drawLine(bx - 14, byy - 14, bx + 14, byy + 14, Kit.ring); c.drawLine(bx + 14, byy - 14, bx - 14, byy + 14, Kit.ring)
-        Kit.ring.color = Kit.LIME
+        Kit.ring.color = Kit.FOCUS
         CanvasScreen.hit(c, bx - 50, byy - 50, 100f, 100f, false) { if (act.top === this) act.pop() }
     }
 

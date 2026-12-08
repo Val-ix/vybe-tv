@@ -21,10 +21,27 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
     }
     private var seasons: List<Item> = emptyList(); private var season = 0; private val seaX = Glide()
     private val eps = Strip("", true); private val epCache = HashMap<String, List<Item>>()
+    /** Classic on a TV: a "Show" tab before the seasons, listing them as posters (where a show opens, unless sent to an episode). */
+    private val showTab = Kit.STYLE == 1 && !App.phone && it.isShow
+    private var onShow = showTab && wantSeason.isEmpty() && wantEp.isEmpty()
+    private var seaStrip = Strip("Seasons", false)
+    private val tabsOn get() = it.isShow && (if (showTab) seasons.isNotEmpty() else seasons.size > 1)
+    /** The tab that is chosen: 0 is Show when there is one. */
+    private val tabAt get() = if (onShow) 0 else season + (if (showTab) 1 else 0)
+    private fun tabLabel(k: Int) = if (showTab && k == 0) "Show" else seasonName(seasons[k - (if (showTab) 1 else 0)])
+    private val tabCount get() = seasons.size + (if (showTab) 1 else 0)
+    private fun pickTab(k: Int) {
+        if (showTab && k == 0) { if (!onShow) { onShow = true; aimSeason() }; return }
+        val sk = k - (if (showTab) 1 else 0)
+        if (onShow || season != sk) { onShow = false; season = sk; seasonMoved() }
+    }
     private val cast = Strip("Cast", false)
     private val like = Strip("More like this", false)
     private var trailer: Item? = null
     private val py = Glide(); private val bx = Glide()
+    /** How far the buttons and rows sit above their usual place, when the description is short. */
+    private val liftG = Glide(); private var liftSet = false
+    private val lift get() = liftG.v
     private var extras = false
     private var pickedEp = false; private var media = 0
     private val seasonLoad = Runnable { loadSeason() }
@@ -34,7 +51,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
     override fun onShow() {
         super.onShow()
         if (it.isShow && it.theme.isNotEmpty()) Theme.play(it.theme)
-        art.aim(it.artKey, 0)
+        art.aim(it.artKey, 0); art.tint(it.blur, 0)
         rebuild()
         load()
     }
@@ -45,7 +62,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
             full = n; it = n
             if ((n.isShow || n.type == "season") && act.top === this) Theme.play(n.theme)
             if (n.isShow) n.onDeck?.let { d -> Plex.wakeId(d.id) } else Plex.wake(n)
-            art.aim(n.artKey, 0)
+            art.aim(n.artKey, 0); art.tint(n.blur, 0)
             if (n.roles.isNotEmpty() && cast.items.isEmpty()) cast.update(n.roles.take(20).map { r ->
                 Item().apply { id = r.id; type = "person"; title = r.name; thumb = r.thumb; year = 0; contentRating = r.role }
             }, false)
@@ -65,6 +82,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
                 if (season < 0) season = n.indexOfFirst { s -> s.index > 0 && s.viewedLeafCount < s.leafCount }
                 if (season < 0) season = 0
             }
+            if (showTab) { seaStrip = Strip(if (n.size == 1) "1 Season" else "${n.size} Seasons", false).apply { update(n, false) } }
             epCache.clear(); loadSeason(); aimSeason(); invalidate()
         }
     }
@@ -152,11 +170,21 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
         // Buttons that arrive late must not move the one you are on.
         val on = buttons.getOrNull(btn)?.first
         b.indexOfFirst { x -> x.first == on }.let { x -> if (btn > 0 && x >= 0) btn = x }
+        if (classic && Opt.iconButtons && !App.phone && b.size > 5) {
+            // Classic: play, then My list, rating and seen, with everything else under More.
+            val keep = setOf("Bookmark", "BookmarkOn", "Star", "Check")
+            val main = ArrayList(b.take(1) + b.drop(1).filter { x -> iconFor(x.first) in keep })
+            val more = b.drop(1).filter { x -> iconFor(x.first) !in keep }
+            if (more.isNotEmpty()) main.add("More" to { openMenu("More", more.map { x -> x.first }, 0) { k -> more[k].second() } })
+            b.clear(); b.addAll(main)
+            b.indexOfFirst { x -> x.first == on }.let { x -> if (btn > 0 && x >= 0) btn = x }
+        }
         buttons = b; btn = btn.coerceIn(0, b.size - 1); textFor = null
     }
 
     private fun verName(m: Media) = (if (m.resolution == "4k") "4K" else m.resolution + if (m.resolution.all { c -> c.isDigit() }) "p" else "") + " " + m.videoCodec.uppercase()
-    private val strips get() = (if (it.isShow) listOf(eps, cast, like) else listOf(cast, like)).filter { x -> x.items.isNotEmpty() }
+    private val classic = Kit.STYLE == 1
+    private val strips get() = (if (it.isShow) listOf(if (onShow) seaStrip else eps, cast, like) else listOf(cast, like)).filter { x -> x.items.isNotEmpty() }
     private fun aimPage() {
         if (Kit.portrait) {
             if (free) return
@@ -164,7 +192,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
             py.to = if (zone >= 2) (stripTops.getOrElse(zone - 2) { 0f } - Kit.H * .45f).coerceIn(0f, maxPy) else 0f
             return
         }
-        val l = strips; py.to = if (zone > 2 && l.size > 1) 548f + l.take(zone - 2).sumOf { x -> x.height.toDouble() }.toFloat() - 330f else 0f
+        val l = strips; py.to = if (zone > 2 && l.size > 1) 548f - lift + l.take(zone - 2).sumOf { x -> x.height.toDouble() }.toFloat() - 330f else 0f
     }
     private fun aimButtons() { var w = 0f; for (k in 0..btn.coerceAtMost(buttons.size - 1)) w += btnW(k) + 18; bx.to = (w - 1760f).coerceAtLeast(0f) }
     private fun btnW(k: Int): Float { val t = buttons[k].first; return if (!Opt.iconButtons) Kit.btn.measureText(t) + 56 else if (k == 0) Kit.btn.measureText(t) + 96 else 64f }
@@ -172,14 +200,18 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
     /** Icon buttons: the first is a pill with its words, the rest round icons named when highlighted. */
     private fun iconButton(c: Canvas, k: Int, t: String, x: Float, on: Boolean, by: Float = 440f): Float {
         val ic = iconFor(t)
+        val hi = if (classic) Kit.TEXT else Kit.LIME
         if (k == 0) {
             val w = btnW(0)
-            Kit.round(c, x, by, w, 64f, 32f, if (on) Kit.LIME else Kit.SURF2)
-            Icons.draw(c, ic, x + 36, by + 32, if (on) Kit.INK else Kit.TEXT, .62f)
-            c.drawText(t, x + 62, by + 42, if (on) Kit.btnOn else Kit.btn)
+            // Classic: the play button is always white, with an outline when chosen.
+            val lit = on || classic
+            Kit.round(c, x, by, w, 64f, 32f, if (lit) hi else Kit.SURF2)
+            if (on && classic) { Kit.ring.alpha = 255; c.drawRoundRect(x - 6, by - 6, x + w + 6, by + 70, 38f, 38f, Kit.ring) }
+            Icons.draw(c, ic, x + 36, by + 32, if (lit) Kit.INK else Kit.TEXT, .62f)
+            c.drawText(t, x + 62, by + 42, if (lit) Kit.btnOn else Kit.btn)
             return w
         }
-        Kit.fill.color = if (on) Kit.LIME else Kit.SURF2; c.drawCircle(x + 32, by + 32, 32f, Kit.fill)
+        Kit.fill.color = if (on) hi else if (classic) 0x33FFFFFF else Kit.SURF2; c.drawCircle(x + 32, by + 32, 32f, Kit.fill)
         Icons.draw(c, ic, x + 32, by + 32, if (on) Kit.INK else Kit.TEXT, .72f)
         if (on) c.drawText(t, x + 32 - Kit.small.measureText(t) / 2, by + 94, Kit.small)
         return 64f
@@ -217,24 +249,25 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
     /** Seasons as a slim tab bar along the top. */
     private val tabInk = android.text.TextPaint(Kit.tabOn).apply { color = Kit.INK }
     private fun tabW(s: Item) = Kit.tab.measureText(seasonName(s)) + 40
+    private fun tabWk(k: Int) = Kit.tab.measureText(tabLabel(k)) + 40
     /** Upright: where the seasons bar was drawn (page units, -1 = not shown) and how far it can slide. */
     private var seaY = -1f; private var seaMax = 0f
     private fun drawSeasons(c: Canvas, dt: Float): Boolean {
         val busy = seaX.step(dt)
-        var total = 8f; for (s in seasons) total += tabW(s) + 4
+        var total = 8f; for (k in 0 until tabCount) total += tabWk(k) + 4
         val bw = total.coerceAtMost(Kit.W - 2 * Kit.M)
         seaMax = (total - bw).coerceAtLeast(0f)
         Kit.round(c, Kit.M, 18f, bw, 54f, 27f, 0x99000000.toInt())
         c.save(); c.clipRect(Kit.M + 4, 18f, Kit.M + bw - 4, 72f)
         var sx = Kit.M + 4 - seaX.v
-        seasons.forEachIndexed { k, s ->
-            val w = tabW(s)
+        for (k in 0 until tabCount) {
+            val w = tabWk(k)
             if (sx < Kit.W && sx + w > 0) {
-                val f = zone == 1 && k == season
-                CanvasScreen.hit(c, sx, 23f, w, 44f, false) { zone = 1; if (season != k) { season = k; seasonMoved() } }
-                if (f) Kit.round(c, sx, 23f, w, 44f, 22f, Kit.LIME)
-                else if (k == season) { Kit.ring.color = 0xCCFFFFFF.toInt(); Kit.ring.strokeWidth = 2.5f; c.drawRoundRect(sx + 1, 24f, sx + w - 1, 66f, 21f, 21f, Kit.ring); Kit.ring.strokeWidth = 5f; Kit.ring.color = Kit.LIME }
-                c.drawText(seasonName(s), sx + 20, 54f, if (f) tabInk else if (k == season) Kit.tabOn else Kit.tab)
+                val f = zone == 1 && k == tabAt
+                CanvasScreen.hit(c, sx, 23f, w, 44f, false) { zone = 1; pickTab(k) }
+                if (f) Kit.round(c, sx, 23f, w, 44f, 22f, if (classic) Kit.TEXT else Kit.LIME)
+                else if (k == tabAt) { Kit.ring.color = 0xCCFFFFFF.toInt(); Kit.ring.strokeWidth = 2.5f; c.drawRoundRect(sx + 1, 24f, sx + w - 1, 66f, 21f, 21f, Kit.ring); Kit.ring.strokeWidth = 5f; Kit.ring.color = Kit.FOCUS }
+                c.drawText(tabLabel(k), sx + 20, 54f, if (f) tabInk else if (k == tabAt) Kit.tabOn else Kit.tab)
             }
             sx += w + 4
         }
@@ -262,24 +295,33 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
         if (up) { c.save(); c.translate(0f, -py.v); busy = art.draw(c, dt) || busy; Kit.scrim(c, 648f); c.restore() } else busy = art.draw(c, dt) || busy
         c.save(); c.translate(0f, -py.v)
         val i = it
-        val epFocus = i.isShow && zone == 2
+        val epFocus = i.isShow && zone == 2 && !onShow
         val e = if (epFocus) eps.current else null
         val wide = if (up) Kit.W - 2 * Kit.M else 1300f
-        c.drawText(Kit.cut(i.grandTitle.ifEmpty { i.title }, Kit.title, wide), Kit.M, 150f + D, Kit.title)
+        // Classic: the title as its logo artwork, like the big streaming apps; the writing is the fallback.
+        val lk = if (classic && !up && i.logo.isNotEmpty()) Img.key("^" + i.logo, 620, 150) else ""
+        val logoOk = lk.isNotEmpty() && !Img.failed(lk)
+        val L = if (logoOk) 84f else 0f
+        val lp = if (logoOk) Img.get(lk) else null
+        if (lp != null) {
+            val s = minOf(620f / lp.bmp.width, 150f / lp.bmp.height)
+            val lw = lp.bmp.width * s; val lh = lp.bmp.height * s
+            Kit.pic.shader = null; Kit.pic.alpha = 255; Kit.rf.set(Kit.M, 82f + (150f - lh) / 2, Kit.M + lw, 82f + (150f - lh) / 2 + lh); c.drawBitmap(lp.bmp, null, Kit.rf, Kit.pic)
+        } else c.drawText(Kit.cut(i.grandTitle.ifEmpty { i.title }, Kit.title, wide), Kit.M, 150f + D + L / 2, Kit.title)
         val m = if (e != null) "S${e.parentIndex} · E${e.index}   ${e.title}" + (if (e.duration > 0) "   " + Kit.dur(e.duration) else "") + (if (e.aired.length == 10) "   " + e.aired.substring(8) + "/" + e.aired.substring(5, 7) + "/" + e.aired.substring(0, 4) else "") + ends(e)
-        else Kit.meta(i) + ends(i) + tech()
-        c.drawText(Kit.cut(m, Kit.meta, if (up) wide else 1400f), Kit.M, 206f + D, Kit.meta)
-        var y = 236f + D; var gy = 246f + D
+        else Kit.meta(i) + ends(i) + tech() + (if (classic && i.genres.isNotEmpty()) "   " + i.genres.take(2).joinToString(", ") else "")
+        c.drawText(Kit.cut(m, Kit.meta, if (up) wide else 1400f), Kit.M, 206f + D + L, Kit.meta)
+        var y = 236f + D + L; var gy = 246f + D + L
         // Scores sit on their own row under the date line, with the sites' badges.
         val scored = e == null && Kit.hasScores(i)
-        if (scored) { Kit.scoreRow(c, i, Kit.M, 224f + D); y = 276f + D; gy = 290f + D }
-        val genred = e == null && (i.genres.isNotEmpty() || i.directors.isNotEmpty())
+        if (scored) { Kit.scoreRow(c, i, Kit.M, 224f + D + L); y = 276f + D + L; gy = 290f + D + L }
+        val genred = e == null && !classic && (i.genres.isNotEmpty() || i.directors.isNotEmpty())
         if (genred) {
             val g = i.genres.take(4).joinToString(", ") + if (i.directors.isNotEmpty()) (if (i.genres.isNotEmpty()) "   ·   " else "") + "Directed by " + i.directors.take(2).joinToString(", ") else ""
             c.drawText(Kit.cut(g, Kit.small, if (up) wide else 1200f), Kit.M, gy, Kit.small); y = gy + 24
         }
         val src: Any = e ?: i
-        if (textFor !== src) { textFor = src; text = Kit.para((e ?: i).summary, Kit.body, Kit.TW.toInt(), if (up) 6 else if (scored && genred) 3 else 4) }
+        if (textFor !== src) { textFor = src; text = Kit.para((e ?: i).summary, Kit.body, Kit.TW.toInt(), if (up) 6 else if (L > 0f) 2 else if (scored && genred) 3 else 4) }
         fun words(y: Float) = text?.let { t ->
             val tw = if (up) Kit.TW + 36f else 1116f
             if (zone == -1) { Kit.round(c, Kit.M - 18, y - 10, tw, t.height + 20f, 14f, Kit.SURF2) }
@@ -291,12 +333,18 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
             }
         }
         if (!up) words(y)
-        var sy = 548f
+        // A short description leaves no hole: the buttons and rows move up under it (never lower than before).
+        if (!up) {
+            val want = (440f - ((y + (text?.height ?: 0)) + if (cutOff) 70f else 44f)).coerceIn(if (L > 0f) -140f else 0f, 200f)
+            // Moving between episodes the rows slide to their new place; on opening they start there.
+            if (!liftSet) { liftG.jump(want); liftSet = text != null } else { liftG.to = want; busy = liftG.step(dt, 12f) || busy }
+        }
+        var sy = 548f - lift
         if (!up) {
             var x = Kit.M - bx.v
-            if (Opt.iconButtons) buttons.forEachIndexed { k, b -> val w = iconButton(c, k, b.first, x, zone == 0 && k == btn); CanvasScreen.hit(c, x, 430f, w, 84f) { zone = 0; btn = k }; x += w + 18 }
-            else buttons.forEachIndexed { k, b -> val w = Kit.pill(c, b.first, x, 440f, zone == 0 && k == btn); CanvasScreen.hit(c, x, 440f, w, 64f) { zone = 0; btn = k }; x += w + 18 }
-            if (i.isShow && seasons.size > 1) busy = drawSeasons(c, dt) || busy
+            if (Opt.iconButtons) buttons.forEachIndexed { k, b -> val w = iconButton(c, k, b.first, x, zone == 0 && k == btn, 440f - lift); CanvasScreen.hit(c, x, 430f - lift, w, 84f) { zone = 0; btn = k }; x += w + 18 }
+            else buttons.forEachIndexed { k, b -> val w = Kit.pill(c, b.first, x, 440f - lift, zone == 0 && k == btn); CanvasScreen.hit(c, x, 440f - lift, w, 64f) { zone = 0; btn = k }; x += w + 18 }
+            if (tabsOn) busy = drawSeasons(c, dt) || busy
         } else {
             // Phone upright: Play across the full width, the other buttons as round icons with their names under them,
             // then the description, then what will play (picture, sound, subtitles) as lines to tap.
@@ -305,7 +353,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
             buttons.firstOrNull()?.let { b ->
                 val on = zone == 0 && btn == 0
                 Kit.round(c, Kit.M, by, fw, 84f, 42f, Kit.LIME)
-                if (on && !App.touch) { Kit.ring.color = Kit.TEXT; c.drawRoundRect(Kit.M - 6, by - 6, Kit.M + fw + 6, by + 90, 48f, 48f, Kit.ring); Kit.ring.color = Kit.LIME }
+                if (on && !App.touch) { Kit.ring.color = Kit.TEXT; c.drawRoundRect(Kit.M - 6, by - 6, Kit.M + fw + 6, by + 90, 48f, 48f, Kit.ring); Kit.ring.color = Kit.FOCUS }
                 val tw = Kit.btnOn.measureText(b.first)
                 Icons.draw(c, iconFor(b.first), Kit.M + fw / 2 - tw / 2 - 24, by + 42, Kit.INK, .7f)
                 c.drawText(b.first, Kit.M + fw / 2 - tw / 2 + 8, by + 52, Kit.btnOn)
@@ -346,7 +394,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
                 by += 20f
             }
             sy = by + 16f
-            if (i.isShow && seasons.size > 1) { c.save(); c.translate(0f, sy - 18f); busy = drawSeasons(c, dt) || busy; c.restore(); seaY = sy; sy += 80f } else seaY = -1f
+            if (tabsOn) { c.save(); c.translate(0f, sy - 18f); busy = drawSeasons(c, dt) || busy; c.restore(); seaY = sy; sy += 80f } else seaY = -1f
         }
         val l = strips
         if (stripTops.size != l.size) stripTops = FloatArray(l.size)
@@ -364,7 +412,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
             Kit.fill.color = 0x88000000.toInt(); c.drawCircle(bx, byy, 38f, Kit.fill)
             Kit.ring.color = Kit.TEXT; Kit.ring.strokeWidth = 5f
             c.drawLine(bx - 16, byy, bx + 16, byy, Kit.ring); c.drawLine(bx - 16, byy, bx - 2, byy - 14, Kit.ring); c.drawLine(bx - 16, byy, bx - 2, byy + 14, Kit.ring)
-            Kit.ring.color = Kit.LIME
+            Kit.ring.color = Kit.FOCUS
             CanvasScreen.hit(c, bx - 48, byy - 48, 96f, 96f, false) { if (act.top === this) act.pop() }
         }
         reading?.let { r -> busy = readY.step(dt) || busy; drawReading(c, r) }
@@ -396,7 +444,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
     /** "Season 2  6/10", or a tick once all are watched. */
     private fun seasonName(s: Item) = s.title + if (s.leafCount <= 0) "" else if (s.viewedLeafCount >= s.leafCount) "  ✓" else if (s.viewedLeafCount > 0) "  ${s.viewedLeafCount}/${s.leafCount}" else ""
     private fun aimSeason() {
-        var w = 0f; for (k in 0 until season) w += tabW(seasons[k]) + 4
+        var w = 0f; for (k in 0 until tabAt) w += tabWk(k) + 4
         // Upright the bar is narrow, so the chosen season sits in the middle of it.
         seaX.to = if (Kit.portrait) (w - (Kit.W - 2 * Kit.M) / 2 + (seasons.getOrNull(season)?.let { tabW(it) } ?: 0f) / 2).coerceAtLeast(0f) else (w - 900).coerceAtLeast(0f)
     }
@@ -414,11 +462,11 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
             return true
         }
         if (ok && ev.repeatCount > 0) return true
-        if (isPlay(code) && ev.repeatCount == 0) { if (zone == 2 && it.isShow) eps.current?.let { e -> act.playAsk(e) } else if (zone > 1 && strips.getOrNull(zone - 2) === like) like.current?.let { e -> act.playAny(e) } else buttons.firstOrNull()?.second?.invoke(); return true }
+        if (isPlay(code) && ev.repeatCount == 0) { if (zone == 2 && it.isShow && !onShow) eps.current?.let { e -> act.playAsk(e) } else if (zone > 1 && strips.getOrNull(zone - 2) === like) like.current?.let { e -> act.playAny(e) } else buttons.firstOrNull()?.second?.invoke(); return true }
         when (zone) {
             -1 -> when (code) {
                 KeyEvent.KEYCODE_DPAD_DOWN -> zone = 0
-                KeyEvent.KEYCODE_DPAD_UP -> if (it.isShow && seasons.size > 1) zone = 1
+                KeyEvent.KEYCODE_DPAD_UP -> if (tabsOn) zone = 1
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {}
                 else -> if (ok) read(it) else return false
             }
@@ -426,15 +474,15 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
                 KeyEvent.KEYCODE_DPAD_LEFT -> if (btn > 0) btn--
                 KeyEvent.KEYCODE_DPAD_RIGHT -> if (btn < buttons.size - 1) btn++
                 KeyEvent.KEYCODE_DPAD_DOWN -> if (strips.isNotEmpty()) { zone = 2; strips[0].refocus() }
-                KeyEvent.KEYCODE_DPAD_UP -> if (cutOff) zone = -1 else if (it.isShow && seasons.size > 1) zone = 1
+                KeyEvent.KEYCODE_DPAD_UP -> if (cutOff) zone = -1 else if (tabsOn) zone = 1
                 else -> if (ok) buttons.getOrNull(btn)?.second?.invoke() else return false
             }
             1 -> when (code) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> if (season > 0) { season--; seasonMoved() }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> if (season < seasons.size - 1) { season++; seasonMoved() }
+                KeyEvent.KEYCODE_DPAD_LEFT -> if (tabAt > 0) pickTab(tabAt - 1)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> if (tabAt < tabCount - 1) pickTab(tabAt + 1)
                 KeyEvent.KEYCODE_DPAD_UP -> {}
                 KeyEvent.KEYCODE_DPAD_DOWN -> zone = if (cutOff) -1 else 0
-                else -> if (ok) { if (eps.items.isNotEmpty()) { zone = 2; eps.refocus() } } else return false
+                else -> if (ok) { strips.firstOrNull()?.let { st -> if (st === eps || st === seaStrip) { zone = 2; st.refocus() } } } else return false
             }
             else -> {
                 val st = strips.getOrNull(zone - 2)
@@ -447,6 +495,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
                     KeyEvent.KEYCODE_MENU -> if (ev.repeatCount == 0 && st !== cast) st.current?.let { e -> act.quick(this, e, null, if (e.summary.isNotEmpty()) listOf("Read the description" to { read(e) }) else emptyList()) { load() } }
                     else -> if (ok) st.current?.let { r ->
                         if (st === eps) act.playAsk(r) else if (st === like) act.open(r)
+                        else if (st === seaStrip) { pickTab(seaStrip.sel + 1); zone = 2; eps.refocus() }
                         else act.push(GridScreen(act, r.title, "/library/people/${r.id}/media?${Plex.LITER}", photo = r.thumb))
                     } else return false
                 }

@@ -25,6 +25,7 @@ class MainActivity : Activity() {
         setContentView(frame)
         immersive()
         if (Opt.background == 2) window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
+        else if (Kit.STYLE != 0) window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Kit.BG))
         Music.act = this
         Img.onReady = { top?.invalidate() }
         main = MainScreen(this)

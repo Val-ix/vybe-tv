@@ -17,8 +17,8 @@ android {
         applicationId = "io.github.valix.vybe"
         minSdk = 28
         targetSdk = 34
-        versionCode = 29
-        versionName = "2.6.1"
+        versionCode = 30
+        versionName = "2.6.2"
     }
     buildFeatures { buildConfig = true }
     signingConfigs {
@@ -43,6 +43,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17"; freeCompilerArgs += listOf("-opt-in=androidx.media3.common.util.UnstableApi") }
     lint { checkReleaseBuilds = false }
+    testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 dependencies {
@@ -50,4 +51,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:$m3")
     implementation("androidx.media3:media3-exoplayer-hls:$m3")
     implementation("androidx.media3:media3-ui:$m3")
+    implementation("com.google.zxing:core:3.5.3")
+    testImplementation("junit:junit:4.13.2")
 }

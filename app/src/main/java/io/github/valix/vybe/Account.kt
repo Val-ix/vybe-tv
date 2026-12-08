@@ -235,29 +235,84 @@ class ProfilesScreen(a: MainActivity, private val must: Boolean = false) : Canva
 
 /** Film and show requests. Signs in to Seerr as whoever is watching, with their Plex account. */
 object Seerr {
-    /** Set in Settings, or guessed as port 5055 on the Plex machine (its plain address, not Plex's secure name). */
-    val base get() = App.prefs.getString("seerr", "")!!.ifEmpty {
-        val host = Regex("^https?://([^/:]+)").find(Plex.base)?.groupValues?.get(1) ?: ""
-        val ip = Regex("^(\\d+)-(\\d+)-(\\d+)-(\\d+)\\..*plex\\.direct$").find(host)?.groupValues?.drop(1)?.joinToString(".")
-        "http://" + (ip ?: host) + ":5055"
-    }
+    /** Typed in Settings (wins), else the address the search found. */
+    private val typed get() = App.prefs.getString("seerr", "")!!
+    val base get() = typed.ifEmpty { live ?: App.prefs.getString("seerrFound", "")!!.ifEmpty { guess() } }
+    /** What Settings shows. */
+    val label get() = typed.ifEmpty { live ?: App.prefs.getString("seerrFound", "")!!.ifEmpty { "Not found yet (press to search)" } }
+    @Volatile private var live: String? = null
     private var cookie: String? = null
-    fun forget() { cookie = null }
+    fun forget() { cookie = null; live = null }
+
+    private fun hostOf(b: String): String? {
+        val host = Regex("^https?://([^/:]+)").find(b)?.groupValues?.get(1) ?: return null
+        return Regex("^(\\d+)-(\\d+)-(\\d+)-(\\d+)\\..*plex\\.direct$").find(host)?.groupValues?.drop(1)?.joinToString(".") ?: host
+    }
+    /** Port 5055 on the Plex machine (its plain address, not Plex's secure name). */
+    private fun guess() = "http://" + (hostOf(Plex.base) ?: "") + ":5055"
+
+    /** Is Seerr (or Overseerr/Jellyseerr) answering at this address? */
+    private fun answers(u: String, ms: Int = 1500): Boolean = try {
+        val c = URL("$u/api/v1/status").openConnection() as HttpURLConnection
+        c.connectTimeout = ms; c.readTimeout = ms + 1500
+        c.responseCode == 200 && c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }.contains("\"version\"")
+    } catch (_: Exception) { false }
+
+    /** Blocking. An address that answers: the typed one, the one found before, its outside address, else a fresh search. */
+    fun reach(): String? {
+        live?.let { return it }
+        if (typed.isNotEmpty()) return typed.also { live = it }
+        val found = App.prefs.getString("seerrFound", "")!!
+        if (found.isNotEmpty() && answers(found)) return keep(found)   // keep() also refreshes the outside address
+        val away = App.prefs.getString("seerrAway", "")!!
+        if (away.isNotEmpty() && answers(away)) { live = away; return away }
+        return search()
+    }
+
+    /** Blocking. Looks for Seerr on port 5055: first at the Plex server's addresses, then at every device on this network. */
+    fun search(): String? {
+        val hosts = LinkedHashSet<String>()
+        (listOf(Plex.base) + Conn.alts).forEach { b -> hostOf(b)?.let { h -> hosts.add(h) } }
+        for (h in hosts) { val u = "http://$h:5055"; if (answers(u)) return keep(u) }
+        val me = try { java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }.firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }?.hostAddress } catch (_: Exception) { null } ?: return null
+        val pre = me.substringBeforeLast('.')
+        val hit = java.util.concurrent.atomic.AtomicReference<String?>()
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(32)
+        try {
+            (1..254).map { n -> pool.submit { if (hit.get() == null && "$pre.$n" !in hosts) { val u = "http://$pre.$n:5055"; if (answers(u, 500)) hit.compareAndSet(null, u) } } }
+                .forEach { f -> try { f.get() } catch (_: Exception) {} }
+        } finally { pool.shutdownNow() }
+        return hit.get()?.let { keep(it) }
+    }
+
+    /** Remembers what was found, and Seerr's own outside address (its Application URL) for when this device is away from home. */
+    private fun keep(u: String): String {
+        live = u; App.prefs.edit().putString("seerrFound", u).apply()
+        try {
+            val c = URL("$u/api/v1/settings/public").openConnection() as HttpURLConnection; c.connectTimeout = 3000; c.readTimeout = 5000
+            val a = JSONObject(c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }).optString("applicationUrl").trimEnd('/')
+            if (a.startsWith("http")) App.prefs.edit().putString("seerrAway", a).apply()
+        } catch (_: Exception) {}
+        return u
+    }
 
     private fun call(path: String, body: String? = null, first: Boolean = true): String {
-        if (cookie == null) signIn()
-        val c = URL("$base/api/v1/$path").openConnection() as HttpURLConnection
+        val b = reach() ?: throw IOException("Seerr: couldn't find it on this network. Type its address in Settings, Server")
+        // An address that stops answering (left the house, Seerr moved) is dropped, so the next try looks again.
+        if (cookie == null) try { signIn(b) } catch (e: java.net.SocketException) { live = null; throw e } catch (e: java.net.SocketTimeoutException) { live = null; throw e }
+        val c = URL("$b/api/v1/$path").openConnection() as HttpURLConnection
         c.connectTimeout = 4000; c.readTimeout = 20000; c.setRequestProperty("Cookie", cookie ?: "")
         if (body != null) { c.requestMethod = "POST"; c.setRequestProperty("Content-Type", "application/json"); c.doOutput = true; c.outputStream.use { it.write(body.toByteArray()) } }
-        val code = c.responseCode
+        val code = try { c.responseCode } catch (e: IOException) { live = null; cookie = null; throw e }
         if ((code == 401 || code == 403) && first && body == null) { c.errorStream?.use { it.readBytes() }; cookie = null; return call(path, body, false) }
         if (code >= 400) { val e = c.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""; throw IOException(try { JSONObject(e).optString("message") } catch (_: Exception) { "" }.ifEmpty { "Seerr said $code" }) }
         return c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
     }
 
-    private fun signIn() {
+    private fun signIn(b: String) {
         if (Profile.acct.isEmpty()) throw Unauthorized()
-        val c = URL("$base/api/v1/auth/plex").openConnection() as HttpURLConnection
+        val c = URL("$b/api/v1/auth/plex").openConnection() as HttpURLConnection
         c.requestMethod = "POST"; c.connectTimeout = 4000; c.readTimeout = 20000
         c.setRequestProperty("Content-Type", "application/json"); c.doOutput = true
         c.outputStream.use { it.write(JSONObject().put("authToken", Profile.acct).toString().toByteArray()) }

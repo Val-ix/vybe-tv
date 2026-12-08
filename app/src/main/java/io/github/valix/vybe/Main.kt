@@ -320,6 +320,8 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
                 val name = Kit.cut(if (moving && on) "↕  ${t.name}" else t.name, Kit.tabOn, w - 110)
                 c.drawText(name, Kit.M + 54, y + 41, if (on) Kit.btnOn else if (here) Kit.tabOn else Kit.tab)
             }
+            // More below than fits: fade the last row out rather than cutting it through the middle of the words.
+            if (tabs.isNotEmpty() && ty(tabs.size - 1) - my.v + 60f > FOOT) for (k in 0 until 6) { Kit.fill.color = ((k + 1) * 40 shl 24) or (PANEL and 0xFFFFFF); c.drawRect(0f, FOOT - 60f + k * 10f, DW, FOOT - 50f + k * 10f, Kit.fill) }
             c.restore()
             val tip = if (moving) "Up and Down move it, OK when done" else if (tabs[hover].lib != null) "☰  Move or hide" else if (tabs[hover].pin.isNotEmpty()) "☰  Unpin" else ""
             if (tip.isNotEmpty()) c.drawText(tip, Kit.M - 4, 1036f, Kit.small)
@@ -396,7 +398,7 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
         return false
     }
 
-    companion object { /** Home's place in the menu: after the person and Search. */ const val H = 2; const val DW = 500f; const val FOOT = 1000f; const val IH = 70f; private const val PANEL = 0xFF0E1518.toInt() }
+    companion object { /** Home's place in the menu: after the person and Search. */ const val H = 2; const val DW = 500f; const val FOOT = 1000f; const val IH = 66f; private const val PANEL = 0xFF0E1518.toInt() }
 }
 
 /** A whole library, collection or actor: loads pages as you reach them. */
@@ -489,6 +491,9 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
         return if (collections) listOf("Collections  ✕") else listOf("Sort: ${sorts[sort].first}", if (unseen) "Not seen  ✕" else "Not seen", if (genre != null) "${genre!!.title}  ✕" else "Genre", if (filtered > 0) "Filters: $filtered" else "Filters", "Collections", "Play something")
     }
 
+    /** Where the posters start; an actor's page leaves room under their round picture. */
+    private val gridTop get() = topY + 96 + (if (photo.isNotEmpty()) 44f else 16f)
+
     override fun draw(c: Canvas, dt: Float, now: Long, focused: Boolean): Boolean {
         var x = Kit.M
         val cy = topY + 12
@@ -502,7 +507,7 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
         if (section == null) { val t = Kit.cut(title, Kit.head, if (chips.isEmpty() && list.isEmpty()) 1300f else 800f); c.drawText(t, x, cy + 44, Kit.head); x += Kit.head.measureText(t) + 30 }
         chips.forEachIndexed { i, t -> val w = Kit.pill(c, t, x, cy, focused && zone == 0 && chip == i, false, 58f); CanvasScreen.hit(c, x, cy, w, 58f) { zone = 0; chip = i }; x += w + 16 }
         if (loaded) c.drawText(count, x + 14, cy + 40, Kit.small)
-        val top = topY + 96
+        val top = gridTop
         var busy = sy.step(dt, 14f)
         if (f < 1f) { f = (f + dt * 8).coerceAtMost(1f); busy = true }
         if (loaded && items.isEmpty()) c.drawText("Nothing here", Kit.M, top + 80, Kit.bodyDim)
@@ -563,7 +568,7 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
         if (n == sel) return
         prev = sel; sel = n; f = 0f
         val far = kotlin.math.abs(n - prev) > cols * 6
-        sy.to = ((sel / cols) * rowH - 20f).coerceIn(0f, (((items.size - 1) / cols + 1) * rowH - (Kit.H - topY - 96)).coerceAtLeast(0f))
+        sy.to = ((sel / cols) * rowH - 20f).coerceIn(0f, (((items.size - 1) / cols + 1) * rowH - (Kit.H - gridTop)).coerceAtLeast(0f))
         if (far) sy.jump(sy.to)
     }
 
