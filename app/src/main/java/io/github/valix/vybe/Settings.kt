@@ -210,7 +210,8 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         flip("Stats for nerds", "nerdStats", false),
         Opt2("Report a problem", { val n = Logs.crashes().size; if (n == 0) "" else "Includes the last crash" }) { act.push(ReportScreen(act)) },
         Opt2("View logs", { val n = Logs.crashes().size; if (n == 0) "No crashes" else if (n == 1) "1 crash report" else "$n crash reports" }) { act.push(LogScreen(act)) },
-        Opt2("About", { "Vybe ${BuildConfig.VERSION_NAME}" }) { act.push(AboutScreen(act)) })
+        Opt2("About", { "Vybe ${BuildConfig.VERSION_NAME}" }) { act.push(AboutScreen(act)) },
+        Opt2("Guide", { "How to use Vybe" }) { act.startActivity(android.content.Intent(act, GuideActivity::class.java)) })
 
     // ---- Customise helpers
     private fun onOff(b: Boolean) = if (b) "On" else "Off"
@@ -381,6 +382,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         "Plex server address" to "The address of your Plex server. Set by itself when you sign in; change it only if it moves.",
         "Seerr address" to "Where your Seerr or Overseerr is, for requesting films and shows you don't have yet. Vybe looks for it by itself on your network; type it only if your Seerr is somewhere else, such as a web address for use away from home. You sign in to it with your Plex account, nothing extra.",
         "About" to "Version, what's new and the remote's buttons.",
+        "Guide" to "The full guide to Vybe: signing in, the remote's buttons, every setting, the doorbell, and fixes for common problems. Up and Down scroll, Back closes.",
         "Check for updates" to "Looks for a newer Vybe on its GitHub page and offers to install it. Android asks you to confirm.",
         "Check for updates automatically" to "Looks once a day when the app opens and tells you if there's a newer version. Nothing else is sent.",
         "Save crash reports" to "If Vybe ever closes by itself, keep a note of what went wrong. Kept on this TV only; see View logs.",
@@ -401,7 +403,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         "People" to listOf("Switch user", "When the app opens", "Saved PINs", "Separate settings for each person", "Lock Settings with a PIN", "Plex sign-in"),
         "Phone, doorbell & other TVs" to listOf("Control from your phone", "Show the doorbell over films", "Doorbell link", "Send settings to another TV", "Get settings from another TV"),
         "Server" to listOf("Plex server", "Plex server address", "Seerr address"),
-        "Updates & help" to listOf("About", "Check for updates", "Check for updates automatically", "Save crash reports", "Debug logging", "View logs", "Report a problem"))
+        "Updates & help" to listOf("About", "Guide", "Check for updates", "Check for updates automatically", "Save crash reports", "Debug logging", "View logs", "Report a problem"))
     private val blurb = mapOf(
         "Look" to "Sizes, posters, colours, the background and the clock: how Vybe looks.",
         "Home & libraries" to "Where Vybe opens, the Home banner and rows, Continue watching, and which libraries you see.",
@@ -413,7 +415,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         "People" to "Who's watching, their PINs and own settings, and signing in to Plex.",
         "Phone, doorbell & other TVs" to "Control Vybe from the Plex app on your phone, the doorbell from Home Assistant, and copying settings between TVs.",
         "Server" to "Where your Plex and Seerr servers are.",
-        "Updates & help" to "The version you have and what's new, new versions of Vybe, crash reports and logs.")
+        "Updates & help" to "The version you have and what's new, the guide, new versions of Vybe, crash reports and logs.")
     private val cats: List<Pair<String, List<Opt2>>>
     init {
         val used = HashSet<String>()
@@ -545,11 +547,7 @@ class AboutScreen(a: MainActivity) : CanvasScreen(a) {
         "While playing: Left/Right seek, Down for the control bar, Down again for the cast, Down again for chapters, ☰ for everything else.")
     /** Only what is new in this version. */
     private val news = listOf(
-        "Jumping in a film or episode (Skip intro, skip back, chapters) no longer leaves the picture frozen for a few seconds while the sound carries on. Some MKV files were affected.",
-        "While playing, Down goes to the control bar, then the cast, then the chapters.",
-        "Chapters without a picture show as see-through tiles with an outline instead of empty boxes.",
-        "The clock shows top right whenever the player controls are open, not only when paused.",
-        "Titles that already end in their year, like \"Show (2021)\", no longer show the year twice.")
+        "The guide is now in the app: Settings, Updates & help, Guide. It covers signing in, the remote's buttons, every setting, the doorbell, and fixes for common problems. Up and Down scroll, Back closes.")
     private val texts = news.map { Kit.para(it, Kit.body, minOf(1640, (Kit.W - 2 * Kit.M).toInt()), 4) }
     private val sy = Glide()
     private val tall: Float

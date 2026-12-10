@@ -1,0 +1,136 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vybe guide</title>
+<style>
+:root{--bg:#fff;--fg:#14161A;--muted:#5B6673;--line:#DCE1E6;--accent:#E5A00D}
+@media (prefers-color-scheme:dark){:root{--bg:#111316;--fg:#E8EDF2;--muted:#9AA6B2;--line:#2A3036;--accent:#F2B632}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.7rem;margin:0 0 4px} .date{color:var(--muted);margin:0 0 20px}
+h2{font-size:1.25rem;margin:32px 0 8px;padding-top:12px;border-top:2px solid var(--accent)}
+li{margin:4px 0} .wrap{overflow-x:auto} code{font-size:.9em;background:var(--line);padding:1px 4px;border-radius:4px}
+a{color:inherit}
+table{border-collapse:collapse;font-size:.9rem;width:100%;min-width:520px} th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top} th{background:var(--line)}
+</style>
+<main>
+<style>
+:root{--bg:#111316;--fg:#E8EDF2;--muted:#9AA6B2;--line:#2A3036;--accent:#F2B632}
+@media (min-width:900px){body{font-size:22px} main{max-width:1200px;padding:32px 48px 64px} table{font-size:1rem}}
+a{text-decoration:none}
+</style>
+
+<h1>Vybe guide</h1><p class="date">Vybe 2.6.4</p>
+<p>Vybe is a fast player for your Plex server on Fire TV, Android TV and Android phones. This guide covers installing it, finding things, the remote's buttons and every group of settings.</p>
+
+<h2>Install</h2>
+<p>Vybe needs Android 9 or newer. Download the latest <code>Vybe-*.apk</code> from <a href="https://github.com/Val-ix/vybe-tv/releases/latest">Vybe's releases page</a>, then put it on the device.</p>
+<div class="wrap"><table><tr><th>Device</th><th>Works?</th><th>How to install</th></tr>
+<tr><td>Fire TV Stick 4K Max, 4K (2nd gen), Stick (3rd gen) and Lite, Cube (2nd and 3rd gen)</td><td>Yes</td><td>The <i>Downloader</i> app, or <code>adb install</code> with ADB debugging on in Developer options</td></tr>
+<tr><td>Chromecast with Google TV, Google TV Streamer, Nvidia Shield, Android TV / Google TV sets</td><td>Yes</td><td>A file manager that can install apps, or <code>adb install</code></td></tr>
+<tr><td>Android phones</td><td>Yes, with a phone layout</td><td>Open the downloaded file and allow installs from the browser or file manager</td></tr>
+<tr><td>Android tablets</td><td>Yes, TV layout with touch</td><td>As for phones</td></tr>
+<tr><td>Older Fire TV sticks on Fire OS 6, Fire TV Stick 4K Select (Vega OS)</td><td>No</td><td></td></tr>
+<tr><td>iPhone, iPad, Apple TV, Windows, Mac, Samsung and LG TVs</td><td>No</td><td></td></tr>
+</table></div>
+<p>To update, install a newer APK over the old one, or use <b>Settings → Updates &amp; help → Check for updates</b>. On Fire TV the home-screen picture survives an update.</p>
+
+<h2>Sign in and who's watching</h2>
+<p>The first time Vybe opens, it asks how to reach your Plex server. Pick one:</p>
+<ol><li><b>Sign in with Plex</b> (best): Vybe shows a code; enter it at plex.tv/link on your phone. It lists your own servers and any shared with you, and uses their secure addresses first.</li><li><b>Find a server on this network</b>: only for a server that lets the home network in without signing in (Plex's <i>List of IP addresses and networks that are allowed without auth</i>).</li><li><b>Type the server address</b>: for example <code>192.168.1.20:32400</code>.</li></ol>
+<p>Vybe keeps every address the server has and switches if one stops answering, so a server restart just shows a short wait.</p>
+<p><b>Plex Home users</b> (Settings → People):</p>
+<ul><li><b>Switch user</b> (also in the side menu) changes who's watching, so progress and Continue watching are theirs. People with a Plex PIN get a number pad for the remote.</li><li><b>When the app opens</b>: carry on as the last person, ask who's watching each time, or always open as one person.</li><li><b>Saved PINs</b>: PINs remembered on this TV (encrypted), so those people aren't asked again. Press it to forget them all.</li><li><b>Separate settings for each person</b>: each person keeps their own look and choices.</li><li><b>Lock Settings with a PIN</b>: stops others changing settings, and optionally switching user.</li><li><b>Plex sign-in</b>: shows that you're signed in; press it to sign out.</li></ul>
+
+<h2>Finding things</h2>
+<p>Home opens instantly from a saved copy, then refreshes. Everything else is reached with the arrows, OK, Back and ☰ (the menu button).</p>
+<div class="wrap"><table><tr><th>To do this</th><th>Press</th></tr>
+<tr><td>Open or play a title</td><td><b>OK</b></td></tr>
+<tr><td>Play a title straight away</td><td><b>Play</b></td></tr>
+<tr><td>More choices for a title (seen, My list, go to show…)</td><td><b>☰</b> on it</td></tr>
+<tr><td>Mark a title seen or not seen</td><td>Hold <b>OK</b></td></tr>
+<tr><td>Open the menu of libraries</td><td><b>Left</b> from the edge, or <b>Back</b></td></tr>
+<tr><td>Move or hide a Home row</td><td><b>☰</b> on a title in that row</td></tr>
+<tr><td>Move or hide a library</td><td><b>☰</b> on it in the libraries menu</td></tr>
+<tr><td>Reach Refresh and Settings</td><td><b>Up</b> from the top of a page (beside the clock)</td></tr>
+<tr><td>Jump through a library A to Z</td><td><b>Right</b> from the last column</td></tr>
+</table></div>
+<p><b>Home</b> has Continue watching, then rows such as New, Just released, Top rated and genres for each library. <b>Settings → Home &amp; libraries</b> sets the start page, the banner, the Continue watching pictures, which libraries show, and <b>Home rows</b> (puts the usual rows back).</p>
+<p><b>Search</b> shows results as you type, from a list of your titles kept on the device. If something new doesn't turn up, use <b>Settings → Home &amp; libraries → Rebuild search list</b>.</p>
+<p><b>Film and show pages</b> show the scores (IMDb, Rotten Tomatoes critics and audience, TMDB), the episodes, then the cast; pick an actor to see what else of theirs you have. Long descriptions open in a reader, the show's theme plays quietly, and you can rate with stars (saved to Plex).</p>
+<p><b>Classic look</b> (Settings → Look → Style): each page takes its colour from the title, films and shows show their logo, and show pages open on a Show tab with the seasons as posters. Choosing Vybe again puts your own settings back.</p>
+<p>On a <b>phone</b>, a tab bar runs along the bottom (Home, Search, Libraries, Settings). Swipe to scroll, tap to open, hold for options.</p>
+
+<h2>Playing</h2>
+<p>Vybe plays the file directly wherever it can. When the server has to help, the picture is passed through untouched if the device can play it.</p>
+<div class="wrap"><table><tr><th>While playing</th><th>Press</th></tr>
+<tr><td>Pause or play</td><td><b>OK</b> or <b>Play/Pause</b></td></tr>
+<tr><td>Jump back or forward</td><td><b>Left</b> / <b>Right</b> (hold to speed up; jump length in Settings → Player controls)</td></tr>
+<tr><td>Control bar (subtitles, sound, speed, More…)</td><td><b>Down</b></td></tr>
+<tr><td>The cast, then the chapters</td><td><b>Down</b> again, and again</td></tr>
+<tr><td>Everything else</td><td><b>☰</b> (Settings → Player controls can make it open subtitles or sound instead)</td></tr>
+<tr><td>Close the controls, then stop</td><td><b>Back</b></td></tr>
+</table></div>
+<p><b>Intros and credits:</b> Skip intro appears where Plex has marked one. At the closing credits of an episode the next one counts down with its picture: OK plays it now, Back keeps watching. Settings → Playing can skip intros and credits by themselves, set the countdown (5 to 30 seconds), and ask if you're still watching after 3 episodes in a row.</p>
+<p><b>Subtitles and sound</b> (the control bar, or Settings → Subtitles &amp; sound):</p>
+<ul><li>Subtitle and audio track, subtitle size, colour, position and a dark box behind them.</li><li>Preferred languages for sound and subtitles.</li><li><b>Sound delay</b>: set it while playing if the sound doesn't match lips.</li><li><b>Night mode</b> evens out loud bangs against quiet talk; <b>Clearer voices</b> lifts speech above music and effects.</li><li><b>Dolby and DTS</b>: normally sent untouched to the TV or soundbar; if yours crackles or goes silent, decode on the device instead.</li></ul>
+<p><b>Also while playing:</b> playback speed (0.75× to 2×), a sleep timer, and <b>Stats for nerds</b> (direct play or converted, codecs, resolution, HDR, dropped frames, buffer and download speed). The clock shows top right while paused or with the controls open.</p>
+<p><b>Frame-rate matching</b> (Settings → Playing) switches the TV to each film's frame rate for smoother motion. On Fire TV it also needs <i>Match Original Frame Rate</i> turned on in the Fire TV display settings.</p>
+
+<h2>Music and pictures</h2>
+<p><b>Music</b> carries on while you look round Vybe, and stops when a film starts or you leave the app.</p>
+<ul><li>The music home page has the server's own rows (Recently played, More by…, decades, ones you haven't played for a while), plus Artists, Albums, Playlists and <b>Shuffle everything</b>.</li><li><b>Now Playing</b> shows what's next, the time left and the song's words (timed when the server has synced lyrics).</li><li><b>Artist radio</b> mixes an artist with similar artists in your library. Artist pages show similar artists and music videos.</li><li><b>Love</b> a song: it's saved to Plex as a rating, so your ❤️ playlists fill themselves.</li><li><b>Songs that sound like this</b> and <b>Sonic adventure</b> (a path from one sound to another) appear when the server has done Plex's sonic analysis.</li><li>Settings → Music: <b>Even out the volume</b> between songs, <b>Fade between songs</b> (2 to 8 seconds), and song words on or off.</li></ul>
+<p><b>Pictures</b> show in their own shape, row by row, as <b>Timeline</b> (by month, with years to jump to), <b>Folders</b>, <b>Favourites</b> (saved to Plex) and <b>On this day</b> (also a Home row).</p>
+<div class="wrap"><table><tr><th>In the picture viewer</th><th>Press</th></tr>
+<tr><td>Zoom in, then move about</td><td><b>OK</b>, then the arrows</td></tr>
+<tr><td>Details (date, size, camera, lens)</td><td><b>Up</b></td></tr>
+<tr><td>The pictures either side</td><td><b>Down</b></td></tr>
+<tr><td>Slideshow</td><td><b>Play/Pause</b></td></tr>
+<tr><td>Favourite or turn the picture</td><td><b>☰</b></td></tr>
+</table></div>
+<p>On a phone: pinch to zoom, double tap, swipe.</p>
+<p><b>Slideshows</b> (Settings → Pictures) pan and zoom slowly, with a choice of transitions, music from your library, and videos played along the way. <b>Picture libraries that need the PIN</b> hides private libraries behind the Settings PIN, rows on Home included. On Android TV boxes that allow it, your pictures can be the TV's screensaver; Fire TV only allows Amazon's.</p>
+
+<h2>Settings</h2>
+<p>Settings has groups down the left, the group's settings in the middle, and the highlighted one explained on the right. Reach it with <b>Up</b> from the top of any page.</p>
+<div class="wrap"><table><tr><th>Group</th><th>What's in it</th></tr>
+<tr><td>Look</td><td>Style (Vybe or Classic), text and poster size, marks on posters, scores, highlight colour, background (artwork, dark or pure black for OLED), button style, 24-hour clock, paused screensaver</td></tr>
+<tr><td>Home &amp; libraries</td><td>Start page, Home banner, Continue watching pictures and titles, which libraries show and their order, Home rows reset, Rebuild search list, Clear saved pictures</td></tr>
+<tr><td>Playing</td><td>Frame-rate matching, next episode automatically and its countdown, still-watching check, skip intros, skip credits, theme music on show pages</td></tr>
+<tr><td>Player controls</td><td>Which buttons are on the bar, Left/Right jump length (10 to 60 seconds), what ☰ opens, Stats for nerds</td></tr>
+<tr><td>Subtitles &amp; sound</td><td>Subtitle look and size, languages, dark box, sound delay, Dolby and DTS, Night mode, Clearer voices</td></tr>
+<tr><td>Music</td><td>Even out the volume, fade between songs, song words</td></tr>
+<tr><td>Pictures</td><td>Slideshows, screensaver for the whole TV, picture libraries that need the PIN</td></tr>
+<tr><td>People</td><td>Switch user, who opens the app, saved PINs, separate settings for each person, Settings PIN, Plex sign-in</td></tr>
+<tr><td>Phone, doorbell &amp; other TVs</td><td>Control from your phone, doorbell over films, Doorbell link, send or get settings from another TV</td></tr>
+<tr><td>Server</td><td>Which Plex server, its address, Seerr address</td></tr>
+<tr><td>Updates &amp; help</td><td>About, Check for updates, automatic checks, crash reports, debug logging, View logs, Report a problem</td></tr>
+</table></div>
+<p>Text size, poster size and style restart Vybe to take effect. <b>Send settings to another TV</b> shows a 4-digit code; enter it on the other TV under <b>Get settings from another TV</b> (both on the same network). Sign-in and saved PINs are never sent.</p>
+
+<h2>Phone, doorbell and Seerr</h2>
+<p><b>Control from your phone</b> (Settings → Phone, doorbell &amp; other TVs): Vybe shows up in the Plex app's cast list on your home network. Pick something on the phone to play it on the TV, then pause, seek and skip from the phone.</p>
+<p><b>Doorbell pop-up</b>: shows "Someone's at the door" with a camera picture over whatever is playing. It works with any doorbell Home Assistant knows (Ring, Eufy, Reolink, Nest, Aqara and more).</p>
+<ol><li>On the TV: <b>Settings → Phone, doorbell &amp; other TVs → Doorbell link</b>. Vybe shows this TV's link (with a secret code) and a QR code.</li><li>Scan the QR code with your phone and copy the text. It holds a <code>rest_command</code> for <code>configuration.yaml</code> (restart Home Assistant after adding it) and an automation.</li><li>In the automation, change <code>event.front_door_ding</code> and <code>camera.front_door</code> to your doorbell's names.</li><li>Press OK on the Doorbell link page and pick <b>Ring it now (test)</b>.</li></ol>
+<p>Give the TV a fixed address in your router so the link keeps working. <b>Make a new code</b> on that page replaces the secret code. <b>Show the doorbell over films</b> turns the pop-up off without removing the link.</p>
+<p><b>Seerr</b> (optional): request films and shows you don't have yet. Vybe finds Seerr or Overseerr on your network by itself and remembers its outside address for when you're away. You sign in with your Plex account. To point it somewhere else, use <b>Settings → Server → Seerr address</b>.</p>
+
+<h2>Updates and help</h2>
+<p>All of these are in <b>Settings → Updates &amp; help</b>.</p>
+<ul><li><b>About</b>: the version, what's new in it, and the remote's buttons. <b>Guide</b>, just below it, opens this guide in the app (Up and Down scroll, Back closes).</li><li><b>Check for updates</b>: looks on Vybe's GitHub page for a newer version and offers <b>Install it now</b>; Android asks you to confirm.</li><li><b>Check for updates automatically</b> (on by default): once a day when Vybe opens, it tells you if a new version is out. Nothing else is sent.</li><li><b>Save crash reports</b> (on by default): if Vybe ever closes by itself, it keeps a note of what went wrong, on the TV only.</li><li><b>Debug logging</b>: a detailed record for tracking down a problem. Leave it off normally.</li><li><b>View logs</b>: read crash reports and the log on screen; ☰ there deletes them.</li><li><b>Report a problem</b>: shows a QR code. Scan it with your phone to open a new issue on Vybe's GitHub page with the last crash filled in. Server addresses, sign-in details and file names are taken out, and you see it all before sending. It needs a free GitHub account.</li></ul>
+<p>Vybe has no ads, analytics or tracking. It talks only to your Plex server, plex.tv when signing in, phones on your network if phone control is on, GitHub when checking for updates, and Seerr or Home Assistant if you set them up.</p>
+
+<h2>When something goes wrong</h2>
+<div class="wrap"><table><tr><th>Problem</th><th>Try this</th></tr>
+<tr><td>A new film or episode doesn't show in Search</td><td>Settings → Home &amp; libraries → <b>Rebuild search list</b></td></tr>
+<tr><td>Wrong or old posters</td><td>Settings → Home &amp; libraries → <b>Clear saved pictures</b>; they load again as you browse</td></tr>
+<tr><td>No sound, crackles or drop-outs with Dolby or DTS</td><td>Settings → Subtitles &amp; sound → <b>Dolby and DTS sound</b> → decode on the device</td></tr>
+<tr><td>Sound doesn't match lips</td><td>Sound button while playing → <b>Sound delay</b></td></tr>
+<tr><td>Frame-rate matching does nothing on Fire TV</td><td>Turn on <i>Match Original Frame Rate</i> in the Fire TV display settings</td></tr>
+<tr><td>A file won't start, or starts with no picture</td><td>Vybe falls back to the server converting it by itself; give it a few seconds</td></tr>
+<tr><td>"Can't reach the server"</td><td>Check the server is on; Vybe retries quietly while it restarts. If it moved, set Settings → Server → <b>Plex server address</b></td></tr>
+<tr><td>Asked for a PIN every time</td><td>Settings → People → <b>When the app opens</b>, and let the PIN be saved</td></tr>
+<tr><td>Children changing settings</td><td>Settings → People → <b>Lock Settings with a PIN</b></td></tr>
+<tr><td>Playback stopped and asked "Still watching?"</td><td>After 3 episodes without a button press it asks; turn it off in Settings → Playing</td></tr>
+<tr><td>Update didn't install from inside Vybe</td><td>Download the APK from the releases page and install it by hand once</td></tr>
+<tr><td>Anything else</td><td>Settings → Updates &amp; help → <b>Report a problem</b></td></tr>
+</table></div>
+</main>

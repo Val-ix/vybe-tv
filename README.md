@@ -19,6 +19,8 @@ Measured on a Fire TV Stick 4K Max:
 - Home appears in under a second, from its saved copy, then refreshes.
 - Uses about 65 MB of memory.
 
+**New to Vybe?** Read the [guide](docs/GUIDE.md): signing in, the remote's buttons, every setting, the doorbell, and fixes for common problems. It's also in the app under Settings → Updates & help → Guide.
+
 ## Screenshots
 
 | | |
