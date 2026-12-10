@@ -31,6 +31,15 @@ class GuideActivity : Activity() {
             addView(web)
         })
         web.requestFocus()
+        // The app theme is full screen; on an upright phone show the status bar (light icons on the dark page), like Vybe's own screens
+        val upright = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        if (upright) {
+            @Suppress("DEPRECATION") window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            if (android.os.Build.VERSION.SDK_INT >= 30) window.insetsController?.let { ic ->
+                ic.show(android.view.WindowInsets.Type.statusBars())
+                ic.setSystemBarsAppearance(0, android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS)
+            }
+        }
     }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
