@@ -376,8 +376,11 @@ object Plex {
                 else -> r.skipValue()
             }
         }
+        // Plex names some shows "Acapulco (2021)"; the year is shown beside the title anyway, so drop it from the name.
+        if (i.year > 0 && (i.type == "show" || i.type == "movie")) YEAR_TAIL.find(i.title)?.let { i.title = i.title.substring(0, it.range.first) }
         return i
     }
+    private val YEAR_TAIL = Regex("""\s+\((19|20)\d\d\)$""")
 
     private fun media(r: JsonReader): Media {
         val m = Media()

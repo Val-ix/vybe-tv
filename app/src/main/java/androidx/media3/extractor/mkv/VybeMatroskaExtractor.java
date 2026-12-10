@@ -242,6 +242,7 @@ public class VybeMatroskaExtractor implements Extractor {
   private static final int ID_CUE_TIME = 0xB3;
   private static final int ID_CUE_TRACK_POSITIONS = 0xB7;
   private static final int ID_CUE_CLUSTER_POSITION = 0xF1;
+  private static final int ID_CUE_TRACK = 0xF7;
   private static final int ID_LANGUAGE = 0x22B59C;
   private static final int ID_PROJECTION = 0x7670;
   private static final int ID_PROJECTION_TYPE = 0x7671;
@@ -463,6 +464,11 @@ public class VybeMatroskaExtractor implements Extractor {
   private LongArray cueTimesUs;
   private LongArray cueClusterPositions;
   private boolean seenClusterPositionForCurrentCuePoint;
+  // Vybe: which track each cue point is for. mkvmerge also writes cue points for subtitle (and
+  // sometimes audio) blocks; those aren't video keyframes, so a jump to one plays the sound while the
+  // picture waits for the next keyframe (a frozen picture for seconds). Only video cues are used.
+  private LongArray cueTracks;
+  private boolean seenCueTrackForCurrentCuePoint;
 
   // Reading state.
   private boolean haveOutputSample;
@@ -671,6 +677,7 @@ public class VybeMatroskaExtractor implements Extractor {
       case ID_CONTENT_ENCRYPTION_AES_SETTINGS_CIPHER_MODE:
       case ID_CUE_TIME:
       case ID_CUE_CLUSTER_POSITION:
+      case ID_CUE_TRACK:
       case ID_REFERENCE_BLOCK:
       case ID_STEREO_MODE:
       case ID_COLOUR_BITS_PER_CHANNEL:
@@ -751,9 +758,12 @@ public class VybeMatroskaExtractor implements Extractor {
       case ID_CUES:
         cueTimesUs = new LongArray();
         cueClusterPositions = new LongArray();
+        cueTracks = new LongArray();
         break;
       case ID_CUE_POINT:
         seenClusterPositionForCurrentCuePoint = false;
+        seenCueTrackForCurrentCuePoint = false;
+        if (cueTimesUs != null) padCueTracks(cueTimesUs.size()); // earlier cue points without a CueTrack
         break;
       case ID_CLUSTER:
         if (!sentSeekMap) {
@@ -1044,6 +1054,13 @@ public class VybeMatroskaExtractor implements Extractor {
       case ID_CUE_TIME:
         assertInCues(id);
         cueTimesUs.add(scaleTimecodeToUs(value));
+        break;
+      case ID_CUE_TRACK:
+        if (!seenCueTrackForCurrentCuePoint && cueTracks != null) {
+          if (cueTimesUs != null) padCueTracks(cueTimesUs.size() - 1); // CueTime of this point is already in
+          cueTracks.add(value);
+          seenCueTrackForCurrentCuePoint = true;
+        }
         break;
       case ID_CUE_CLUSTER_POSITION:
         if (!seenClusterPositionForCurrentCuePoint) {
@@ -1884,6 +1901,17 @@ public class VybeMatroskaExtractor implements Extractor {
    * @return The built {@link SeekMap}. The returned {@link SeekMap} may be unseekable if cues
    *     information was missing or incomplete.
    */
+  /** Vybe: a cue point with no CueTrack gets -1 so the lists stay in step. */
+  private void padCueTracks(int want) {
+    if (cueTracks == null) return;
+    while (cueTracks.size() < want) cueTracks.add(-1);
+  }
+
+  private boolean isVideoTrack(long number) {
+    Track t = tracks.get((int) number);
+    return t != null && t.type == 1;
+  }
+
   private SeekMap buildSeekMap(
       LongArray cueTimesUs, LongArray cueClusterPositions) {
     if (segmentContentPosition == C.INDEX_UNSET
@@ -1894,6 +1922,23 @@ public class VybeMatroskaExtractor implements Extractor {
         || cueClusterPositions.size() != cueTimesUs.size()) {
       // Cues information is missing or incomplete.
       return new SeekMap.Unseekable(durationUs);
+    }
+    // Vybe: keep only the video track's cue points when the file has any.
+    if (cueTracks != null) {
+      while (cueTracks.size() < cueTimesUs.size()) cueTracks.add(-1);
+      int n = cueTimesUs.size();
+      boolean anyVideo = false;
+      for (int i = 0; i < n; i++) if (isVideoTrack(cueTracks.get(i))) { anyVideo = true; break; }
+      if (anyVideo) {
+        LongArray t = new LongArray();
+        LongArray c = new LongArray();
+        for (int i = 0; i < n; i++) {
+          long tr = cueTracks.get(i);
+          if (tr == -1 || isVideoTrack(tr)) { t.add(cueTimesUs.get(i)); c.add(cueClusterPositions.get(i)); }
+        }
+        cueTimesUs = t;
+        cueClusterPositions = c;
+      }
     }
     int cuePointsSize = cueTimesUs.size();
     int[] sizes = new int[cuePointsSize];

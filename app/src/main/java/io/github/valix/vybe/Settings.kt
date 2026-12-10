@@ -542,16 +542,14 @@ class AboutScreen(a: MainActivity) : CanvasScreen(a) {
         "In a library, Right from the last column opens the A to Z strip.",
         "Music carries on while you look round. It stops when a film starts or you leave the app.",
         "Pictures: OK zooms, Up for details, Down for the pictures either side, Play/Pause for a slideshow, ☰ for favourites and turning.",
-        "While playing: Left/Right seek, Down for the control bar, Down again for chapters, Down again for the cast, ☰ for everything else.")
+        "While playing: Left/Right seek, Down for the control bar, Down again for the cast, Down again for chapters, ☰ for everything else.")
     /** Only what is new in this version. */
     private val news = listOf(
-        "Report a problem (Settings, Updates & help, or ☰ in View logs) shows a QR code. Scan it with your phone to open a new issue on Vybe's GitHub page with the last crash already filled in. You see it all before sending, and server addresses, sign-in details and file names are taken out.",
-        "Doorbell link (Settings, Phone, doorbell & other TVs): Home Assistant can show who's at the door over whatever is playing, for any doorbell it knows (Ring, Eufy, Reolink, Nest...). A QR code gives you what to paste in.",
-        "Seerr is found by itself on your network, and remembers its outside address for when you're away. Settings, Server, Seerr address can search again.",
-        "Tidier pages: room between an actor's picture and their titles, and under the buttons in libraries; show pages close the gap under short descriptions; the side menu fits without cutting off Settings.",
-        "A new look to choose: Settings, Look, Style, Classic. Each page takes its colour from the title, films and shows show their logo, and show pages open on a Show tab with the seasons as posters. Choosing Vybe again puts your own settings back.",
-        "Film and show pages show every score your server has: IMDb, Rotten Tomatoes critics and audience, and TMDB.",
-        "Settings are grouped more simply: Look, Home & libraries, Playing, Player controls, Subtitles & sound, Music, Pictures, People, Phone, doorbell & other TVs, Server, and Updates & help.")
+        "Jumping in a film or episode (Skip intro, skip back, chapters) no longer leaves the picture frozen for a few seconds while the sound carries on. Some MKV files were affected.",
+        "While playing, Down goes to the control bar, then the cast, then the chapters.",
+        "Chapters without a picture show as see-through tiles with an outline instead of empty boxes.",
+        "The clock shows top right whenever the player controls are open, not only when paused.",
+        "Titles that already end in their year, like \"Show (2021)\", no longer show the year twice.")
     private val texts = news.map { Kit.para(it, Kit.body, minOf(1640, (Kit.W - 2 * Kit.M).toInt()), 4) }
     private val sy = Glide()
     private val tall: Float

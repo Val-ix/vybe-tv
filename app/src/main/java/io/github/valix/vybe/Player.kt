@@ -940,12 +940,13 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     private fun ctlKey(code: Int, ev: KeyEvent): Boolean {
         val l = buttons(); place(l)
         when (code) {
-            // Rows: 0 time bar, 1 buttons, 2 chapters, 3 cast. Chapters and cast share the space under the buttons.
-            KeyEvent.KEYCODE_DPAD_UP -> if (ev.repeatCount == 0) { when (ctlRow) { 3 -> ctlRow = if (hasChapters()) 2 else 1; 0 -> { ctl = false; showUntil = 0; return true }; else -> ctlRow-- } }
+            // Rows: 0 time bar, 1 buttons, 3 cast, 2 chapters (Down goes buttons → cast → chapters).
+            // Cast and chapters share the space under the buttons.
+            KeyEvent.KEYCODE_DPAD_UP -> if (ev.repeatCount == 0) { when (ctlRow) { 2 -> ctlRow = if (hasCast()) 3 else 1; 3 -> ctlRow = 1; 0 -> { ctl = false; showUntil = 0; return true }; else -> ctlRow-- } }
             KeyEvent.KEYCODE_DPAD_DOWN -> if (ev.repeatCount == 0) when (ctlRow) {
                 0 -> ctlRow = 1
-                1 -> if (hasChapters()) { ctlRow = 2; chAt = chapterNow() } else if (hasCast()) { loadCast(); ctlRow = 3 }
-                2 -> if (hasCast()) { loadCast(); ctlRow = 3 }
+                1 -> if (hasCast()) { loadCast(); ctlRow = 3 } else if (hasChapters()) { ctlRow = 2; chAt = chapterNow() }
+                3 -> if (hasChapters()) { ctlRow = 2; chAt = chapterNow() }
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> if (ctlRow == 0) { seekBy(-1, ev); peek(HOLD); return true } else if (ctlRow == 2) { if (chAt > 0) chAt-- } else if (ctlRow == 3) { if (castAt > 0) castAt-- } else if (ctlAt > 0) ctlAt--
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (ctlRow == 0) { seekBy(1, ev); peek(HOLD); return true } else if (ctlRow == 2) { if (chAt < item.chapters.size - 1) chAt++ } else if (ctlRow == 3) { if (castAt < people.items.size - 1) castAt++ } else if (ctlAt < l.size - 1) ctlAt++
@@ -965,7 +966,8 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     private fun hasChapters() = item.chapters.size > 1 && !trailer
     private fun chapterNow(): Int { val t = pos(); return item.chapters.indexOfLast { it.start <= t }.coerceAtLeast(0) }
 
-    /** The chapters as a row of pictures under the icons. */
+    private val chEdge = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = 2f }
+    /** The chapters as a row of pictures under the icons. Chapters without a picture are see-through tiles. */
     private fun drawChapters(c: Canvas, top: Float, dt: Float): Boolean {
         val l = item.chapters; val on = ctlRow == 2; val now = chapterNow()
         val at = if (on) chAt else now
@@ -978,7 +980,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
             val ch = l[i]
             val p = if (ch.thumb.isEmpty()) null else Img.get(Img.key(ch.thumb, CH_W.toInt(), CH_H.toInt()))
             if (p != null) { c.save(); c.translate(x, top); Kit.pic.alpha = 255; Kit.pic.shader = p.shader; c.drawRoundRect(0f, 0f, CH_W, CH_H, 10f, 10f, Kit.pic); c.restore() }
-            else { Kit.round(c, x, top, CH_W, CH_H, 10f, Kit.SURF2); val n = "${i + 1}"; c.drawText(n, x + CH_W / 2 - Kit.head.measureText(n) / 2, top + CH_H / 2 + 12, Kit.head) }
+            else { Kit.round(c, x, top, CH_W, CH_H, 10f, 0x0DFFFFFF); chEdge.color = 0x40FFFFFF; c.drawRoundRect(x + 1, top + 1, x + CH_W - 1, top + CH_H - 1, 10f, 10f, chEdge); val n = "${i + 1}"; c.drawText(n, x + CH_W / 2 - Kit.head.measureText(n) / 2, top + CH_H / 2 + 12, Kit.head) }
             CanvasScreen.hit(c, x, top, CH_W, CH_H) { ctlRow = 2; chAt = i; peek(HOLD) }
             if (i == now) Kit.round(c, x, top + CH_H - 6, CH_W, 6f, 3f, Kit.LIME)
             if (on && i == chAt) { Kit.ring.color = Kit.FOCUS; c.drawRoundRect(x - 5, top - 5, x + CH_W + 5, top + CH_H + 5, 14f, 14f, Kit.ring) }
@@ -1167,8 +1169,8 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         if (canAbout && now - lastKey > 5000) busy = drawAbout(c, now) || busy
         else { aboutAt = 0L; if (canAbout) postInvalidateDelayed(5050 - (now - lastKey)) }
         Kit.fill.color = 0x99000000.toInt(); c.drawRect(0f, 930f - up, Kit.W, Kit.H, Kit.fill)
-        if (player?.playWhenReady == false) {
-            // The time of day in the top corner while paused, on a soft dark pill so it reads over any picture.
+        if (player?.playWhenReady == false || ctl) {
+            // The time of day in the top corner while paused or with the controls opened (Down), on a soft dark pill so it reads over any picture.
             val k = Calendar.getInstance()
             val tm = Kit.hm(k)
             val tw = Kit.tabOn.measureText(tm)
