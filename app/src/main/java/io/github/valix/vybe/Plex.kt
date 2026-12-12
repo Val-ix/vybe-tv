@@ -50,6 +50,8 @@ class Item {
     /** Every score the server has (Plex's Rating list): image like imdb://image.rating, value, critic or audience. */
     val ratings = ArrayList<Triple<String, Float, Boolean>>()
     var critic = 0f; var criticImg = ""; var audience = 0f; var audienceImg = ""; var addedAt = 0L
+    /** Libraries: Plex's counter that moves only when something in the library changes. */
+    var changed = 0L
     /** Actor pages: the year under every title, shows too. */
     var yearLine = false
     /** The artist on the track itself, when not the album's. */
@@ -340,7 +342,7 @@ object Plex {
                 "audienceRating" -> { i.audience = r.str().toFloatOrNull() ?: 0f; i.rating = i.audience }
                 "rating" -> { val v = r.str().toFloatOrNull() ?: 0f; i.critic = v; if (i.rating == 0f) i.rating = v }
                 "userRating" -> i.userRating = r.str().toFloatOrNull() ?: 0f
-                "ratingImage" -> i.criticImg = r.str(); "audienceRatingImage" -> i.audienceImg = r.str(); "addedAt" -> i.addedAt = r.long()
+                "ratingImage" -> i.criticImg = r.str(); "audienceRatingImage" -> i.audienceImg = r.str(); "addedAt" -> i.addedAt = r.long(); "contentChangedAt" -> i.changed = r.long()
                 "contentRating" -> i.contentRating = r.str(); "leafCount" -> i.leafCount = r.int(); "viewedLeafCount" -> i.viewedLeafCount = r.int()
                 "childCount" -> i.childCount = r.int(); "index" -> i.index = r.int(); "parentIndex" -> i.parentIndex = r.int()
                 "parentRatingKey" -> i.parentId = r.str(); "grandparentRatingKey" -> i.grandId = r.str()

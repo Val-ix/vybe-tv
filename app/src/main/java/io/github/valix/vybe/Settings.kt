@@ -83,6 +83,8 @@ object Opt {
     val saverMins get() = P.getInt("saverMins", 5)
     /** Continue watching titles: 0 show and episode, 1 show only, 2 none */
     val cwText get() = P.getInt("cwText", 0)
+    /** A Christmas, Halloween or Valentine's row on Home while one is on (off until switched on) */
+    val seasonal get() = b("seasonal", false)
 }
 
 private val SIZES = listOf("Smaller", "Normal", "Larger")
@@ -128,6 +130,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         Opt2("Scores (IMDb, Rotten Tomatoes)", { onOff(Opt.scores) }) { P.edit().putBoolean("scores", !Opt.scores).apply() },
         Opt2("Background", { BACKS[Opt.background] }) { pick("Background", BACKS, Opt.background) { k -> P.edit().putInt("background", k).apply(); act.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(if (k == 2) android.graphics.Color.BLACK else Kit.BG)) } },
         Opt2("Home banner", { BANNERS[Opt.banner] }) { pick("Home banner", BANNERS, Opt.banner) { k -> P.edit().putInt("banner", k).apply() } },
+        Opt2("Seasonal films on Home", { onOff(Opt.seasonal) }) { P.edit().putBoolean("seasonal", !Opt.seasonal).apply(); m.restart(); s.say(if (Opt.seasonal) "On: Christmas, Halloween and Valentine's films on Home at their time of year" else "Seasonal films off") },
         Opt2("Start page", { startName() }) { startMenu() },
         Opt2("Subtitle look", { "${SUBCOL[Opt.subColour]}, ${SUBPOS[Opt.subPos].lowercase()}" }) { subLook() },
         Opt2("Languages", { if (Opt.audioLang.isEmpty() && Opt.subLang.isEmpty()) "Plex's choice" else "Sound: " + (LANGS.firstOrNull { it.second == Opt.audioLang }?.first ?: "Plex's choice") + " · Subtitles: " + (if (Opt.subLang == "off") "Off" else LANGS.firstOrNull { it.second == Opt.subLang }?.first ?: "Plex's choice") }) { languages() },
@@ -336,6 +339,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
         "Scores (IMDb, Rotten Tomatoes)" to "Show or hide the IMDb, Rotten Tomatoes and TMDB scores on film pages and Home.",
         "Background" to "What's behind the pages: the title's artwork, a plain dark colour, or pure black (best for OLED TVs).",
         "Home banner" to "The big area at the top of Home with the highlighted title's name and story. Small shows just the name; Off gives more room for rows.",
+        "Seasonal films on Home" to "A row of Christmas films from 1 to 26 December, Halloween films in October and Valentine's films from 1 to 14 February. Vybe uses a collection named after the holiday if your server has one, plus films with the holiday in their title (Valentine's adds the best-rated romance films). Off to begin with.",
         "Start page" to "Where Vybe opens: Home, the page you were last on, or a library of your choice.",
         "Subtitle look" to "Subtitle colour, how high they sit on the screen, their size, and a dark box behind them.",
         "Languages" to "The sound and subtitle language you prefer. Used unless a show already has a language you picked while watching it.",
@@ -394,7 +398,7 @@ class SettingsBody(s: CanvasScreen) : Body(s) {
     /** Categories down the left; the chosen one's settings in the middle; the highlighted setting explained on the right. */
     private val groups = listOf(
         "Look" to listOf("Style", "Text size", "Poster size", "On posters", "Scores (IMDb, Rotten Tomatoes)", "Highlight colour", "Background", "Buttons on film and show pages", "24-hour clock", "Screensaver"),
-        "Home & libraries" to listOf("Start page", "Home banner", "Continue watching shows", "Continue watching titles", "Libraries", "Home rows", "Rebuild search list", "Clear saved pictures"),
+        "Home & libraries" to listOf("Start page", "Home banner", "Seasonal films on Home", "Continue watching shows", "Continue watching titles", "Libraries", "Home rows", "Rebuild search list", "Clear saved pictures"),
         "Playing" to listOf("Match the TV to each film's frame rate", "Play next episode automatically", "Countdown before the next episode", "Ask if you're still watching after 3 episodes", "Skip intros automatically", "Skip credits automatically", "Theme music on show pages"),
         "Player controls" to listOf("Player buttons", "Left and Right jump", "☰ while playing opens", "Stats for nerds"),
         "Subtitles & sound" to listOf("Subtitle look", "Languages", "Subtitle size", "Subtitles on a dark box", "Sound delay", "Dolby and DTS sound", "Night mode", "Clearer voices"),
@@ -547,7 +551,9 @@ class AboutScreen(a: MainActivity) : CanvasScreen(a) {
         "While playing: Left/Right seek, Down for the control bar, Down again for the cast, Down again for chapters, ☰ for everything else.")
     /** Only what is new in this version. */
     private val news = listOf(
-        "The guide is now in the app: Settings, Updates & help, Guide. It covers signing in, the remote's buttons, every setting, the doorbell, and fixes for common problems. Up and Down scroll, Back closes.")
+        "The guide is now in the app: Settings, Updates & help, Guide. It covers signing in, the remote's buttons, every setting, the doorbell, and fixes for common problems. Up and Down scroll, Back closes.",
+        "Seasonal films: a row of Christmas films on Home from 1 to 26 December, Halloween films in October and Valentine's films from 1 to 14 February. It finds them by itself (a holiday collection, or the title) without any background work. It's off to begin with: turn it on in Settings, Home & libraries.",
+        "Lighter in the background: the search list is only fetched again when something on the server has changed, instead of twice a day. Leaving Vybe no longer reloads Home in the background.")
     private val texts = news.map { Kit.para(it, Kit.body, minOf(1640, (Kit.W - 2 * Kit.M).toInt()), 4) }
     private val sy = Glide()
     private val tall: Float

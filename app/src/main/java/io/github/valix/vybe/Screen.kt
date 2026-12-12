@@ -60,7 +60,6 @@ abstract class CanvasScreen(val act: MainActivity) : View(act as Context) {
     /** [back] runs when Back closes it, so a sub-menu can go back to its parent. */
     fun openMenu(title: String, labels: List<String>, sel: Int, back: (() -> Unit)? = null, mark: Int = -1, swatch: List<Int>? = null, pick: (Int) -> Unit) { menu = Menu(title, labels, sel.coerceAtLeast(0), pick, back, mark, swatch); invalidate() }
     protected open val toastY get() = Kit.H - 120f
-    fun closeMenu() { menu = null; invalidate() }
     fun say(s: String) { toast = s; toastUntil = SystemClock.uptimeMillis() + 3500; invalidate(); App.ui.postDelayed({ invalidate() }, 3600) }
 
     fun handle(ev: KeyEvent): Boolean {

@@ -26,16 +26,31 @@ object Index {
         }
     }
 
+    /**
+     * Rebuilt only when a library's contents changed since the last build (one small request to ask), so on most days
+     * nothing is fetched at all. A week-old list is rebuilt anyway, in case a change went unseen.
+     */
     private fun refresh(sections: List<Item>) {
-            if (entries.isEmpty() || System.currentTimeMillis() - App.prefs.getLong("indexAt", 0) > 12 * 3600_000L) {
-                Thread.sleep(if (entries.isEmpty()) 3000 else 15000)
-                try { build(sections) } catch (e: Exception) { started = false; Logs.note("search list: $e") }
-            }
+        try {
+            if (entries.isNotEmpty()) {
+                Thread.sleep(15000)
+                val old = System.currentTimeMillis() - App.prefs.getLong("indexAt", 0) > 7 * 86400_000L
+                if (!old && sig(sections) == App.prefs.getString("indexSig", "")) return
+            } else Thread.sleep(3000)
+            build(sections)
+        } catch (e: Exception) { started = false; Logs.note("search list: $e") }
+    }
+
+    /** Each searched library's change counter, fresh from the server. */
+    private fun sig(sections: List<Item>): String {
+        val keys = sections.filter { it.type == "movie" || it.type == "show" || it.type == "artist" }.map { it.key }.toSet()
+        return Plex.page("/library/sections").items.filter { it.key in keys }.sortedBy { it.key }.joinToString(",") { "${it.key}:${it.changed}" }
     }
 
     fun rebuild(sections: List<Item>) = App.slow.execute { try { build(sections) } catch (_: Exception) {} }
 
     private fun build(sections: List<Item>) {
+        val mark = try { sig(sections) } catch (_: Exception) { "" }
         val out = ArrayList<Entry>()
         for (s in sections) for (t in when (s.type) { "show" -> listOf(2); "movie" -> listOf(1); "artist" -> listOf(8, 9); else -> emptyList() }) {
             var at = 0
@@ -56,6 +71,7 @@ object Index {
         }
         tmp.renameTo(file)
         P.edit().putLong("indexAt", System.currentTimeMillis()).apply()
+        App.prefs.edit().putLong("indexAt", System.currentTimeMillis()).putString("indexSig", mark).apply()
     }
 
     private fun read() {

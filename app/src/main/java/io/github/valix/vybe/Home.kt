@@ -47,6 +47,7 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
         var asked = ""
     }
     private var gone: Set<String> = LibPlan().hidden
+    private var shutWas = ""
     private val plan = RowPlan()
     private val all = LinkedHashMap<String, Row>()
     private var rows: List<Row> = emptyList()
@@ -71,6 +72,8 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
         if (sections.isNotEmpty()) {
             add("cw", "Continue watching", "/hubs/continueWatching/items?$page", Opt.cwLook == 0)
             all["cw"]?.strip?.lines = 2 - Opt.cwText
+            // Christmas, Halloween or Valentine's films while one is on (Season); out of sight the rest of the year.
+            all["sea"] = Row("sea", Season.now()?.row ?: "Seasonal films", { Season.path() }, false, 3)
             all["mylist"] = Row("mylist", "My list", { MyList.path })
         }
         val libs = LibPlan()
@@ -117,6 +120,16 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
             P.edit().putBoolean(once, true).apply()
         }
         arrange()
+        shutWas = shutKey()
+        // Once: the seasonal row goes under the first film library's Just released row (no such row: under Continue watching).
+        val seaOnce = "rowsSeaRel" + Profile.suffix
+        if (sections.isNotEmpty() && !P.getBoolean(seaOnce, false)) {
+            val o = plan.order; o.remove("sea")
+            val rel = o.firstOrNull { it.startsWith("rel:") && it !in plan.hidden && !away(it) }
+            o.add(if (rel != null) o.indexOf(rel) + 1 else o.indexOf("cw") + 1, "sea")
+            plan.save(); P.edit().putBoolean(seaOnce, true).apply()
+            arrange()
+        }
     }
 
     /** The libraries were moved in the side menu. */
@@ -128,7 +141,9 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
         val lib = id.substringAfter(':').substringBefore(':')
         return lib in gone || Locks.shut(lib)
     }
-    fun rehide() { gone = LibPlan().hidden; arrange(); sel = sel.coerceAtMost(live.size); aim(); refresh() }
+    /** Which libraries are hidden or still locked; leaving the app re-checks the locks, so this keeps Home from reloading when nothing changed. */
+    private fun shutKey() = LibPlan().hidden.sorted().joinToString(",") + "|" + sections.filter { Locks.shut(it.key) }.joinToString(",") { it.key }
+    fun rehide() { val k = shutKey(); if (k == shutWas) return; shutWas = k; gone = LibPlan().hidden; arrange(); sel = sel.coerceAtMost(live.size); aim(); refresh() }
 
     private fun arrange() {
         for ((k, v) in plan.custom) if (k !in all) all[k] = Row(k, v.first, { v.second + (if ('?' in v.second) "&" else "?") + page })
@@ -164,6 +179,19 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
     private fun load(r: Row, initial: Boolean) {
         val p = r.path(); r.asked = p
         if (p.isEmpty()) { r.strip.update(emptyList()); relive(); return }
+        if (p.startsWith("sea:")) {
+            val h = Season.now() ?: run { r.strip.update(emptyList()); relive(); return }
+            val libs = LibPlan().sort(sections).filter { it.type == "movie" && it.hidden == 0 && !it.agent.endsWith(".none") && !away("new:${it.key}") }
+            // a little after the rest, so Home's main rows arrive first
+            App.ui.postDelayed({
+                Season.ids(h, libs) { ids ->
+                    if (r.asked != p) return@ids
+                    if (ids.isEmpty()) { r.strip.update(emptyList()); relive(); return@ids }
+                    Plex.cached("/library/metadata/${ids.joinToString(",")}?${Plex.LITE}") { x -> if (r.asked == p) { r.strip.update(x.items.sortedBy { ids.indexOf(it.id) }); relive() } }
+                }
+            }, if (initial) 2500 else 0)
+            return
+        }
         if (p.startsWith("otd:")) {
             // a few seconds after the rest, so Home's main rows arrive first
             App.ui.postDelayed({ PhotoLib.run({ PhotoLib.onThisDay(p.substring(4)).flatMap { it.second } }) { l -> if (r.asked == p) { r.strip.update(l.take(60)); relive() } } }, if (initial) 4000 else 0)
@@ -301,8 +329,8 @@ class HomeBody(s: CanvasScreen, private val sections: List<Item>) : Body(s) {
                 val more = if (r.cw) emptyList() else listOf<Pair<String, () -> Unit>>(
                     "Move this row" to { moving = true; s.invalidate() },
                     (if (r.strip.wide) "Show as posters" else "Show as wide pictures") to { r.strip.wide = !r.strip.wide; plan.looks[r.id] = r.strip.wide; plan.save(); r.strip.update(r.strip.items); aim(); s.invalidate() },
-                    (if (Pinned.has(r.id)) "Unpin from the side menu" else "Pin to the side menu") to { if (Pinned.has(r.id)) { Pinned.remove(r.id); s.say("Unpinned") } else { Pinned.add(r.id, r.title, Pinned.base(r.path())); s.say("Pinned to the side menu") }; act.main.repin() },
-                    (if (mine) "Remove this row" else "Hide this row") to { drop(r) })
+                    (if (r.id == "sea") "" else if (Pinned.has(r.id)) "Unpin from the side menu" else "Pin to the side menu") to { if (Pinned.has(r.id)) { Pinned.remove(r.id); s.say("Unpinned") } else { Pinned.add(r.id, r.title, Pinned.base(r.path())); s.say("Pinned to the side menu") }; act.main.repin() },
+                    (if (mine) "Remove this row" else "Hide this row") to { drop(r) }).filter { it.first.isNotEmpty() }
                 val i = r.strip.current
                 if (i == null) { if (more.isNotEmpty()) s.openMenu(r.title, more.map { it.first }, 0) { more[it].second() } }
                 else act.quick(s, i, if (r.cw) ({ r.strip.update(r.strip.items - i); relive() }) else null, more) { refresh() }

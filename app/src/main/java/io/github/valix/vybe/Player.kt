@@ -196,7 +196,6 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
 
     // ---- Control from a phone (Companion): what's playing, and the commands it can send.
     val remoteId get() = item.id
-    val remoteMusic get() = false
     fun remoteTime() = pos()
     fun remoteDur() = dur()
     val remotePlaying get() = player?.playWhenReady == true
@@ -1237,7 +1236,6 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     private class Q(val name: String, val res: String, val rate: Int)
     companion object {
         const val HOLD = 8000L
-        const val SAVER = 5 * 60000L
         const val CH_W = 256f; const val CH_H = 144f; const val CH_STEP = 280f
         const val CAST_D = 140f; const val CAST_STEP = 210f
         private var lookFor = ""; private var shape = 0; private var quality = 0

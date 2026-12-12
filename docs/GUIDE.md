@@ -54,6 +54,8 @@ Home opens instantly from a saved copy, then refreshes. Everything else is reach
 
 **Home** has Continue watching, then rows such as New, Just released, Top rated and genres for each library. **Settings → Home & libraries** sets the start page, the banner, the Continue watching pictures, which libraries show, and **Home rows** (puts the usual rows back).
 
+**Seasonal films** can appear on Home at their time of year: Christmas films from 1 to 26 December, Halloween films in October and Valentine's films from 1 to 14 February. Nothing needs setting up on the server. Vybe uses a collection named after the holiday if there is one, plus films with the holiday in their title (Valentine's adds the best-rated romance films), and shuffles the row each day. It's off to begin with: switch it on in **Settings → Home & libraries → Seasonal films on Home**.
+
 **Search** shows results as you type, from a list of your titles kept on the device. If something new doesn't turn up, use **Settings → Home & libraries → Rebuild search list**.
 
 **Film and show pages** show the scores (IMDb, Rotten Tomatoes critics and audience, TMDB), the episodes, then the cast; pick an actor to see what else of theirs you have. Long descriptions open in a reader, the show's theme plays quietly, and you can rate with stars (saved to Plex).
@@ -121,7 +123,7 @@ Settings has groups down the left, the group's settings in the middle, and the h
 | Group | What's in it |
 | --- | --- |
 | Look | Style (Vybe or Classic), text and poster size, marks on posters, scores, highlight colour, background (artwork, dark or pure black for OLED), button style, 24-hour clock, paused screensaver |
-| Home & libraries | Start page, Home banner, Continue watching pictures and titles, which libraries show and their order, Home rows reset, Rebuild search list, Clear saved pictures |
+| Home & libraries | Start page, Home banner, Seasonal films on Home, Continue watching pictures and titles, which libraries show and their order, Home rows reset, Rebuild search list, Clear saved pictures |
 | Playing | Frame-rate matching, next episode automatically and its countdown, still-watching check, skip intros, skip credits, theme music on show pages |
 | Player controls | Which buttons are on the bar, Left/Right jump length (10 to 60 seconds), what ☰ opens, Stats for nerds |
 | Subtitles & sound | Subtitle look and size, languages, dark box, sound delay, Dolby and DTS, Night mode, Clearer voices |

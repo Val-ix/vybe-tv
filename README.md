@@ -49,7 +49,7 @@ Vybe needs **Android 9 or newer**.
 
 ## Features
 
-- **Home**: Continue watching, plus rows like New, Just released, Top rated and genres for each library. Move, hide or add rows.
+- **Home**: Continue watching, plus rows like New, Just released, Top rated and genres for each library. Move, hide or add rows. Optional seasonal row: Christmas, Halloween and Valentine's films at their time of year, found without any setup.
 - **Libraries**: films, TV shows, music and photos, in your chosen order. Hide the ones you don't use.
 - **Search**: results as you type, from a list kept on the device.
 - **Player** (Media3 / ExoPlayer):
