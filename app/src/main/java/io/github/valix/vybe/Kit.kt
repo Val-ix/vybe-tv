@@ -237,7 +237,7 @@ class Coast {
 }
 
 /** A row of cards with its own scroll and focus animation. */
-class Strip(val title: String, var wide: Boolean, private val x0Fixed: Float? = null) {
+class Strip(var title: String, var wide: Boolean, private val x0Fixed: Float? = null) {
     private val x0 get() = x0Fixed ?: Kit.M
     var items: List<Item> = emptyList()
     var sel = 0; private var prev = -1; private var f = 1f

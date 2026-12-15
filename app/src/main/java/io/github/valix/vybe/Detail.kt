@@ -37,6 +37,31 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
     }
     private val cast = Strip("Cast", false)
     private val like = Strip("More like this", false)
+    /** The show's own cast; on a season, the row shows the highlighted episode's cast instead. */
+    private var showCast: List<Item> = emptyList()
+    private val epCast = HashMap<String, List<Item>>()
+    private var castWant = ""
+    private fun people(l: List<Role>, max: Int) = l.take(max).map { r -> Item().apply { id = r.id; type = "person"; title = r.name; thumb = r.thumb; year = 0; contentRating = r.role } }
+    /** One small request (~6 KB) per episode, only once the remote rests on it; kept for this page. */
+    private val castLoad = Runnable {
+        val id = castWant
+        if (id.isEmpty() || epCast.containsKey(id)) { castShow(); return@Runnable }
+        Plex.load("/library/metadata/$id?excludeElements=Media,Image,Guid,Rating,Director,Writer,Producer,Country,Genre,Collection,Field,Label,Marker,Chapter&excludeFields=summary,tagline", { }) { p ->
+            epCast[id] = people(p.items.firstOrNull()?.roles ?: emptyList(), 60)
+            if (castWant == id) { castShow(); invalidate() }
+        }
+    }
+    private fun castShow() {
+        val l = if (castWant.isEmpty()) null else epCast[castWant]
+        if (l != null && l.isNotEmpty()) { cast.title = "Cast in this episode"; cast.update(l, false) }
+        else { cast.title = "Cast"; cast.update(showCast, false) }
+    }
+    private fun castCheck() {
+        val want = if (it.isShow && !onShow) eps.current?.id ?: "" else ""
+        if (want == castWant) return
+        castWant = want; App.ui.removeCallbacks(castLoad)
+        if (want.isEmpty() || epCast.containsKey(want)) castShow() else App.ui.postDelayed(castLoad, 400)
+    }
     private var trailer: Item? = null
     private val py = Glide(); private val bx = Glide()
     /** How far the buttons and rows sit above their usual place, when the description is short. */
@@ -47,7 +72,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
     private val seasonLoad = Runnable { loadSeason() }
 
     override fun onHide() { super.onHide(); Theme.stop() }
-    override fun destroy() { super.destroy(); Theme.stop() }
+    override fun destroy() { super.destroy(); Theme.stop(); App.ui.removeCallbacks(castLoad) }
     override fun onShow() {
         super.onShow()
         if (it.isShow && it.theme.isNotEmpty()) Theme.play(it.theme)
@@ -63,9 +88,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
             if ((n.isShow || n.type == "season") && act.top === this) Theme.play(n.theme)
             if (n.isShow) n.onDeck?.let { d -> Plex.wakeId(d.id) } else Plex.wake(n)
             art.aim(n.artKey, 0); art.tint(n.blur, 0)
-            if (n.roles.isNotEmpty() && cast.items.isEmpty()) cast.update(n.roles.take(20).map { r ->
-                Item().apply { id = r.id; type = "person"; title = r.name; thumb = r.thumb; year = 0; contentRating = r.role }
-            }, false)
+            if (n.roles.isNotEmpty() && showCast.isEmpty()) { showCast = people(n.roles, if (n.isShow) 20 else 60); if (castWant.isEmpty()) cast.update(showCast, false) }
             rebuild(); invalidate()
         }
         if (!extras && !it.isEpisode && it.type != "clip") {
@@ -297,6 +320,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
         val i = it
         val epFocus = i.isShow && zone == 2 && !onShow
         val e = if (epFocus) eps.current else null
+        castCheck()
         val wide = if (up) Kit.W - 2 * Kit.M else 1300f
         // Classic: the title as its logo artwork, like the big streaming apps; the writing is the fallback.
         val lk = if (classic && !up && i.logo.isNotEmpty()) Img.key("^" + i.logo, 620, 150) else ""

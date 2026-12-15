@@ -12,13 +12,13 @@ val keyProps = Properties().apply { if (keyFile.exists()) keyFile.inputStream().
 
 android {
     namespace = "io.github.valix.vybe"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
-        applicationId = "io.github.valix.vybe"
+        applicationId = "io.github.valix.vybe.beta"
         minSdk = 28
         targetSdk = 34
-        versionCode = 32
-        versionName = "2.6.4"
+        versionCode = 34
+        versionName = "2.7.0-beta1"
     }
     buildFeatures { buildConfig = true }
     signingConfigs {
@@ -41,16 +41,24 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17"; freeCompilerArgs += listOf("-opt-in=androidx.media3.common.util.UnstableApi") }
     lint { checkReleaseBuilds = false }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        freeCompilerArgs.add("-opt-in=androidx.media3.common.util.UnstableApi")
+    }
+}
+
 dependencies {
-    val m3 = "1.8.0"
+    val m3 = "1.11.1"
     implementation("androidx.media3:media3-exoplayer:$m3")
     implementation("androidx.media3:media3-exoplayer-hls:$m3")
     implementation("androidx.media3:media3-ui:$m3")
     implementation("com.google.zxing:core:3.5.3")
+    compileOnly("androidx.annotation:annotation:1.6.0")
+    compileOnly("org.checkerframework:checker-qual:3.49.0")
     testImplementation("junit:junit:4.13.2")
 }

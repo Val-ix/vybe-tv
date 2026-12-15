@@ -6,11 +6,11 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-    <application android:name=".App" android:label="Vybe" android:icon="@mipmap/ic_launcher"
+    <application android:name=".App" android:label="Vybe Beta" android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/banner" android:allowBackup="false"
         android:usesCleartextTraffic="true" android:theme="@style/T" android:hardwareAccelerated="true">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
-            android:icon="@mipmap/ic_launcher" android:banner="@drawable/banner" android:label="Vybe"
+            android:icon="@mipmap/ic_launcher" android:banner="@drawable/banner" android:label="Vybe Beta"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|touchscreen|fontScale|locale">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -20,7 +20,7 @@
         </activity>
         <activity android:name=".GuideActivity" android:exported="false" android:label="Vybe guide"
             android:configChanges="orientation|screenSize|keyboardHidden" />
-        <service android:name=".PhotoDream" android:exported="true" android:label="Vybe pictures"
+        <service android:name=".PhotoDream" android:exported="true" android:label="Vybe Beta pictures"
             android:permission="android.permission.BIND_DREAM_SERVICE">
             <intent-filter>
                 <action android:name="android.service.dreams.DreamService" />
