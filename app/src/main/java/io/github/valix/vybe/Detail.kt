@@ -41,7 +41,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
     private var showCast: List<Item> = emptyList()
     private val epCast = HashMap<String, List<Item>>()
     private var castWant = ""
-    private fun people(l: List<Role>, max: Int) = l.take(max).map { r -> Item().apply { id = r.id; type = "person"; title = r.name; thumb = r.thumb; year = 0; contentRating = r.role } }
+    private fun people(l: List<Role>, max: Int) = l.take(max).map { r -> Item().apply { id = r.id; key = r.key; type = "person"; title = r.name; thumb = r.thumb; year = 0; contentRating = r.role } }
     /** One small request (~6 KB) per episode, only once the remote rests on it; kept for this page. */
     private val castLoad = Runnable {
         val id = castWant
@@ -520,7 +520,7 @@ class DetailScreen(a: MainActivity, private var it: Item, private var wantSeason
                     else -> if (ok) st.current?.let { r ->
                         if (st === eps) act.playAsk(r) else if (st === like) act.open(r)
                         else if (st === seaStrip) { pickTab(seaStrip.sel + 1); zone = 2; eps.refocus() }
-                        else act.push(GridScreen(act, r.title, "/library/people/${r.id}/media?${Plex.LITER}", photo = r.thumb))
+                        else act.push(GridScreen(act, r.title, "/library/people/${r.id}/media?${Plex.LITER}", photo = r.thumb, bio = r.key))
                     } else return false
                 }
             }

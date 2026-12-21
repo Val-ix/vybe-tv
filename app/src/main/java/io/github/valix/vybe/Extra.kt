@@ -26,6 +26,8 @@ object MyList {
         P.edit().putString(key, n.take(100).joinToString(",")).apply()
         return on
     }
+    /** Stands in for the path of My list pinned to the side menu, so the page always shows the list as it is now. */
+    const val LIVE = "mylist:"
     val path get() = ids.let { if (it.isEmpty()) "" else "/library/metadata/${it.joinToString(",")}?${Plex.LITE}" }
 }
 

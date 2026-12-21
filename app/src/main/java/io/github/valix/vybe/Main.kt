@@ -2,6 +2,7 @@ package io.github.valix.vybe
 
 import android.graphics.Canvas
 import android.os.SystemClock
+import android.text.StaticLayout
 import android.view.KeyEvent
 import java.util.Calendar
 
@@ -159,9 +160,10 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
                 if (x.type == "photo" && x.key in Locks.ids()) LockedBody(this, x.key, x.title, make) else make()
             })
         }
-        Pinned.list().forEachIndexed { i, p -> l.add(Tab(p.title, i == 0, null, null, "List", if (i == 0) "PINNED" else "", p.id) { GridBody(this, p.title, null, p.path) }) }
-        if (n.isNotEmpty()) l.add(Tab("Playlists", true, icon = "List") { GridBody(this, "Playlists", null, Plex.PLAYLISTS) })
-        l.add(Tab("Settings", n.isEmpty(), icon = "Gear") { SettingsBody(this) })
+        // Playlists sit with the libraries, so the PINNED group holds only pinned rows.
+        if (n.isNotEmpty()) l.add(Tab("Playlists", false, icon = "Playlist") { GridBody(this, "Playlists", null, Plex.PLAYLISTS) })
+        Pinned.list().forEachIndexed { i, p -> l.add(Tab(p.title, i == 0, null, null, "List", if (i == 0) "PINNED" else "", p.id) { GridBody(this, p.title, null, if (p.id == "mylist") MyList.LIVE else p.path) }) }
+        l.add(Tab("Settings", true, icon = "Gear") { SettingsBody(this) })
         fun same(a: Tab, b: Tab) = a.name == b.name && a.lib?.key == b.lib?.key
         for (t in l) t.body = old.firstOrNull { same(it, t) }?.body
         tabs = l
@@ -295,7 +297,7 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
         if (bar) drawBar(c)
         val f = slide.v
         if (f > .01f) {
-            Kit.fill.color = ((f * 190).toInt() shl 24); c.drawRect(0f, 0f, Kit.W, Kit.H, Kit.fill)
+            Kit.fill.color = ((f * 240).toInt() shl 24); c.drawRect(0f, 0f, Kit.W, Kit.H, Kit.fill)
             if (open) CanvasScreen.hit(c, 0f, 0f, Kit.W, Kit.H, false) { shut() }
             c.save(); c.translate((f - 1) * (DW + 40), 0f)
             Kit.fill.color = PANEL; c.drawRect(0f, 0f, DW, Kit.H, Kit.fill)
@@ -321,10 +323,12 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
                 c.drawText(name, Kit.M + 54, y + 41, if (on) Kit.btnOn else if (here) Kit.tabOn else Kit.tab)
             }
             // More below than fits: fade the last row out rather than cutting it through the middle of the words.
+            // Scrolled down: rows slide away under the logo through a fade, not cut in half.
+            if (my.v > 1f) for (k in 0 until 6) { Kit.fill.color = ((6 - k) * 40 shl 24) or (PANEL and 0xFFFFFF); c.drawRect(0f, 116f + k * 10f, DW, 126f + k * 10f, Kit.fill) }
             if (tabs.isNotEmpty() && ty(tabs.size - 1) - my.v + 60f > FOOT) for (k in 0 until 6) { Kit.fill.color = ((k + 1) * 40 shl 24) or (PANEL and 0xFFFFFF); c.drawRect(0f, FOOT - 60f + k * 10f, DW, FOOT - 50f + k * 10f, Kit.fill) }
             c.restore()
             val tip = if (moving) "Up and Down move it, OK when done" else if (tabs[hover].lib != null) "☰  Move or hide" else if (tabs[hover].pin.isNotEmpty()) "☰  Unpin" else ""
-            if (tip.isNotEmpty()) c.drawText(tip, Kit.M - 4, 1036f, Kit.small)
+            if (tip.isNotEmpty()) { Kit.fill.color = 0x1AFFFFFF; c.drawRect(Kit.M - 4, FOOT + 4, DW - 40, FOOT + 6, Kit.fill); c.drawText(tip, Kit.M - 4, 1044f, Kit.bodyDim) }
             c.restore()
         }
         return busy
@@ -402,7 +406,17 @@ class MainScreen(a: MainActivity) : CanvasScreen(a) {
 }
 
 /** A whole library, collection or actor: loads pages as you reach them. */
-class GridBody(s: CanvasScreen, private val title: String, private val section: Item?, private val fixed: String, private val topY: Float = 110f, private val list: String = "", m: Int = 0, private val photo: String = "") : Body(s) {
+class GridBody(s: CanvasScreen, private val title: String, private val section: Item?, private val fixed: String, private val topY: Float = 110f, private val list: String = "", m: Int = 0, private val photo: String = "", private val bio: String = "") : Body(s) {
+    /** An actor's page: their life story under the name (Bio), opened in full with OK. */
+    private var info: Bio.Info? = null; private var blurb: StaticLayout? = null
+    private var reading: StaticLayout? = null; private val readY = Glide()
+    private val bioOn get() = blurb != null
+    /** Actor pages opened from a cast list get a big header (photo, name, born line, bio) that scrolls away with the posters. */
+    private val big get() = bio.isNotEmpty()
+    /** A page opened from the side menu: its name is already in the bar at the top. */
+    private val inTab get() = topY >= 100f
+    private val bioX get() = Kit.M + 260
+    private val bioW get() = (Kit.W - bioX - Kit.M).toInt()
     /** 0 films and shows, 1 music (picture libraries have their own page, PicsBody) */
     private val mode = when (section?.type) { "artist" -> 1; null -> m; else -> 0 }
     private val cols get() = Kit.COLS; private val rowH = if (mode == 0) Kit.PH + 110f else Kit.PW + 110f; private val pageSize = 70
@@ -439,7 +453,7 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
     private val nudge = Runnable { s.invalidate() }
 
     private val path: String get() {
-        val x = section ?: return fixed
+        val x = section ?: return if (mine) MyList.path else fixed
         if (mode == 1) return "/library/sections/${x.key}/all?${sorts[sort].second}&${Plex.LITER}" + (genre?.let { "&genre=${it.key}" } ?: "")
         if (collections) return "/library/sections/${x.key}/collections?sort=titleSort&${Plex.LITER}"
         val t = if (x.type == "show") 2 else 1
@@ -451,7 +465,9 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
     }
 
     override fun show() {
-        if (!loaded && asked.isEmpty()) reload() else if (loaded) refreshVisible()
+        if (mine && loaded && path != mineAsked) reload()
+        else if (!loaded && asked.isEmpty()) reload() else if (loaded) refreshVisible()
+        if (bio.isNotEmpty() && info == null) Bio.get(bio) { i -> info = i; if (i.text.isNotEmpty()) blurb = preview(i.text); s.invalidate() }
         if (section != null && mode == 0 && genres.isEmpty()) Plex.cached("/library/sections/${section.key}/genre") { genres = it.items }
     }
 
@@ -464,20 +480,24 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
     }
 
     private val person get() = path.startsWith("/library/people/")
+    /** My list pinned to the side menu: read afresh each time, in the list's own order. */
+    private val mine get() = fixed == MyList.LIVE
+    private var mineAsked = ""
     private fun fetch(p: Int) {
-        if (person && p > 0) return
+        if ((person || mine) && p > 0) return
+        if (mine) { mineAsked = path; if (path.isEmpty()) { items = arrayOfNulls(0); loaded = true; s.invalidate(); return } }
         if (!asked.add(p)) return
         val g = gen
         val done = { r: Page ->
             if (g == gen) {
                 if (items.size != r.total) { items = items.copyOf(r.total); sel = sel.coerceIn(0, (r.total - 1).coerceAtLeast(0)) }
                 if (person) r.items.forEach { x -> x.yearLine = true }
-                (if (person) Plex.newestFirst(r.items) else r.items).forEachIndexed { i, x -> val k = p * pageSize + i; if (k < items.size) items[k] = x }
+                (if (person) Plex.newestFirst(r.items) else if (mine) MyList.ids.let { o -> r.items.sortedBy { o.indexOf(it.id) } } else r.items).forEachIndexed { i, x -> val k = p * pageSize + i; if (k < items.size) items[k] = x }
                 loaded = true; s.invalidate()
             }
         }
         // An actor's titles come in one go so they can be put newest first.
-        val u = if (person) "$path&X-Plex-Container-Start=0&X-Plex-Container-Size=1000" else "$path&X-Plex-Container-Start=${p * pageSize}&X-Plex-Container-Size=$pageSize"
+        val u = if (mine) path else if (person) "$path&X-Plex-Container-Start=0&X-Plex-Container-Size=1000" else "$path&X-Plex-Container-Start=${p * pageSize}&X-Plex-Container-Size=$pageSize"
         val bad = { _: Exception -> if (g == gen) asked.remove(p); Unit }
         if (p == 0) Plex.cached(u, bad, done) else Plex.load(u, bad, done)
     }
@@ -492,30 +512,63 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
     }
 
     /** Where the posters start; an actor's page leaves room under their round picture. */
-    private val gridTop get() = topY + 96 + (if (photo.isNotEmpty()) 44f else 16f)
+    private val gridTop get() = if (big) topY + HDR else topY + 96 + (if (photo.isNotEmpty()) 44f else 16f)
+    private val HDR = 380f
+
+    /** The bio's first four lines as one paragraph, cut at a word with a single "…" (never "…."). */
+    private fun preview(t: String): StaticLayout {
+        val one = t.replace(Regex("\\s*\n+\\s*"), " ").trim()
+        val l = Kit.para(one, Kit.body, bioW, 4)
+        val last = l.lineCount - 1
+        if (last < 0 || l.getEllipsisCount(last) == 0) return l
+        var end = l.getLineStart(last) + l.getEllipsisStart(last)
+        end = one.lastIndexOf(' ', end).let { if (it > l.getLineStart(last)) it else end }
+        val cut = one.substring(0, end).trimEnd(' ', '.', ',', ';', ':', '-', '–') + "…"
+        return Kit.para(cut, Kit.body, bioW, 4)
+    }
+
+    /** The actor's header, moved up by the posters' scroll. */
+    private fun drawHeader(c: Canvas, focused: Boolean) {
+        val y0 = topY - sy.v
+        if (y0 + HDR < 0) return
+        val d = 220f
+        val p = Img.get(Img.key(photo, d.toInt(), d.toInt()))
+        if (p != null) { c.save(); c.translate(Kit.M, y0 + 10); Kit.pic.alpha = 255; Kit.pic.shader = p.shader; c.drawCircle(d / 2, d / 2, d / 2, Kit.pic); c.restore() }
+        else { Kit.fill.color = Kit.SURF2; c.drawCircle(Kit.M + d / 2, y0 + 10 + d / 2, d / 2, Kit.fill); val n = title.take(1); c.drawText(n, Kit.M + d / 2 - Kit.title.measureText(n) / 2, y0 + 10 + d / 2 + 20, Kit.title) }
+        c.drawText(Kit.cut(title, Kit.title, bioW.toFloat()), bioX, y0 + 62, Kit.title)
+        info?.line?.takeIf { it.isNotEmpty() }?.let { c.drawText(Kit.cut(it, Kit.bodyDim, bioW.toFloat()), bioX, y0 + 112, Kit.bodyDim) }
+        blurb?.let { b ->
+            val by = y0 + 140f
+            if (focused && zone == 0) { Kit.round(c, bioX - 18f, by - 12, bioW + 36f, b.height + 24f, 14f, Kit.SURF2); Kit.ring.color = Kit.FOCUS; c.drawRoundRect(bioX - 18f, by - 12, bioX + bioW + 18f, by + b.height + 12, 14f, 14f, Kit.ring) }
+            c.save(); c.translate(bioX, by); b.draw(c); c.restore()
+            CanvasScreen.hit(c, bioX - 18f, by - 12, bioW + 36f, b.height + 24f) { zone = 0 }
+        }
+        if (loaded) c.drawText(count, Kit.M, y0 + HDR - 34, Kit.head)
+    } 
 
     override fun draw(c: Canvas, dt: Float, now: Long, focused: Boolean): Boolean {
         var x = Kit.M
         val cy = topY + 12
-        if (photo.isNotEmpty()) {
+        if (big) drawHeader(c, focused)
+        else if (photo.isNotEmpty()) {
             // An actor's page: their picture beside the name.
             val p = Img.get(Img.key(photo, 72, 72))
             if (p != null) { c.save(); c.translate(x, cy - 4); Kit.pic.alpha = 255; Kit.pic.shader = p.shader; c.drawCircle(36f, 36f, 36f, Kit.pic); c.restore() }
             else { Kit.fill.color = Kit.SURF2; c.drawCircle(x + 36, cy + 32, 36f, Kit.fill) }
             x += 92
         }
-        if (section == null) { val t = Kit.cut(title, Kit.head, if (chips.isEmpty() && list.isEmpty()) 1300f else 800f); c.drawText(t, x, cy + 44, Kit.head); x += Kit.head.measureText(t) + 30 }
+        if (section == null && !big && !inTab) { val t = Kit.cut(title, Kit.head, if (chips.isEmpty() && list.isEmpty()) 1300f else 800f); c.drawText(t, x, cy + 44, Kit.head); x += Kit.head.measureText(t) + 30 }
         chips.forEachIndexed { i, t -> val w = Kit.pill(c, t, x, cy, focused && zone == 0 && chip == i, false, 58f); CanvasScreen.hit(c, x, cy, w, 58f) { zone = 0; chip = i }; x += w + 16 }
-        if (loaded) c.drawText(count, x + 14, cy + 40, Kit.small)
+        if (loaded && !big) { val cx = if (x == Kit.M) x else x + 14; c.drawText(Kit.cut(count, Kit.small, Kit.W - cx - Kit.M), cx, cy + 40, Kit.small) }
         val top = gridTop
         var busy = sy.step(dt, 14f)
         if (f < 1f) { f = (f + dt * 8).coerceAtMost(1f); busy = true }
-        if (loaded && items.isEmpty()) c.drawText("Nothing here", Kit.M, top + 80, Kit.bodyDim)
+        if (loaded && items.isEmpty()) c.drawText(if (mine) "Nothing on your list. Choose Add to My list on any film or show." else "Nothing here", Kit.M, top + 80, Kit.bodyDim)
         // While a direction is held, cards fly past: don't fetch pictures nobody will see.
         val rush = now - lastMove < 130 && holding
         if (rush) { App.ui.removeCallbacks(nudge); App.ui.postDelayed(nudge, 150) }
-        c.save(); c.clipRect(0f, top - 25, Kit.W, Kit.H)
-        val a = ((sy.v + 24) / rowH).toInt().coerceAtLeast(0); val b = ((sy.v + Kit.H - top) / rowH).toInt()
+        c.save(); c.clipRect(0f, if (big) 0f else top - 25, Kit.W, Kit.H)
+        val a = (if (big) ((sy.v - top) / rowH).toInt() else ((sy.v + 24) / rowH).toInt()).coerceAtLeast(0); val b = ((sy.v + Kit.H - top) / rowH).toInt()
         for (r in a..b) for (k in 0 until cols) {
             val i = r * cols + k
             if (i >= items.size) break
@@ -541,7 +594,27 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
                 val t = letters[i].title; c.drawText(t, 1874f - letterW[i] / 2, y, p)
             }
         }
+        reading?.let { r -> busy = readY.step(dt) || busy; drawReading(c, r) }
         return busy
+    }
+
+    private fun drawReading(c: Canvas, r: StaticLayout) {
+        Kit.fill.color = 0xD0000000.toInt(); c.drawRect(0f, 0f, Kit.W, Kit.H, Kit.fill)
+        CanvasScreen.hit(c, 0f, 0f, Kit.W, Kit.H, false) { reading = null }
+        val w = minOf(1400f, Kit.W - 80f); val h = (r.height + 230f).coerceAtMost(minOf(940f, Kit.H - 160f)); val x = (Kit.W - w) / 2; val y = (Kit.H - h) / 2
+        Kit.round(c, x, y, w, h, 24f, Kit.SURF)
+        c.drawText(Kit.cut(title, Kit.head, w - 140), x + 80, y + 86, Kit.head)
+        val top = y + 120; val bottom = y + h - 70
+        c.save(); c.clipRect(x, top, x + w, bottom); c.translate(x + 80, top + 10 - readY.v); r.draw(c); c.restore()
+        val more = r.height > bottom - top - 10
+        val hint = if (more) "Up and Down to scroll      Back to close" else "Back or OK to close"
+        c.drawText(hint, x + w - 80 - Kit.small.measureText(hint), y + h - 30, Kit.small)
+    }
+
+    private fun openBio() {
+        val i = info ?: return
+        val t = if (i.line.isEmpty()) i.text else i.line + "\n\n" + i.text
+        reading = Kit.para(t, Kit.body, (minOf(1400f, Kit.W - 80f) - 160f).toInt(), 400); readY.jump(0f); s.invalidate()
     }
 
     private val count: String get() {
@@ -568,12 +641,30 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
         if (n == sel) return
         prev = sel; sel = n; f = 0f
         val far = kotlin.math.abs(n - prev) > cols * 6
-        sy.to = ((sel / cols) * rowH - 20f).coerceIn(0f, (((items.size - 1) / cols + 1) * rowH - (Kit.H - gridTop)).coerceAtLeast(0f))
+        val rows = (items.size - 1) / cols + 1
+        sy.to = if (big) { val r = sel / cols; if (r == 0) 0f else (HDR + r * rowH - 20f).coerceAtMost((topY + HDR + rows * rowH + 20f - Kit.H).coerceAtLeast(0f)) }
+        else ((sel / cols) * rowH - 20f).coerceIn(0f, (rows * rowH - (Kit.H - gridTop)).coerceAtLeast(0f))
         if (far) sy.jump(sy.to)
     }
 
     override fun key(code: Int, ev: KeyEvent): Boolean {
         holding = ev.repeatCount > 2; lastMove = SystemClock.uptimeMillis()
+        reading?.let { r ->
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_UP -> readY.to = (readY.to - 140f).coerceAtLeast(0f)
+                KeyEvent.KEYCODE_DPAD_DOWN -> readY.to = (readY.to + 140f).coerceAtMost((r.height - 600f).coerceAtLeast(0f))
+                else -> if (CanvasScreen.isOk(code) && ev.repeatCount == 0) reading = null
+            }
+            return true
+        }
+        if (zone == 0 && bioOn) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> { zone = 1; f = 0f }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {}
+                else -> if (CanvasScreen.isOk(code)) { if (ev.repeatCount == 0) openBio() } else return false
+            }
+            return true
+        }
         if (zone == 0) return chipKey(code, ev)
         if (zone == 2) {
             when (code) {
@@ -590,14 +681,14 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
         when (code) {
             KeyEvent.KEYCODE_DPAD_LEFT -> if (sel % cols > 0) go(sel - 1) else return ev.repeatCount > 0
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (sel % cols < cols - 1 && sel < items.size - 1) go(sel + 1) else if (letters.isNotEmpty() && ev.repeatCount == 0) zone = 2
-            KeyEvent.KEYCODE_DPAD_UP -> if (sel >= cols) go(sel - cols) else { if (chips.isEmpty() || ev.repeatCount > 0) return ev.repeatCount > 0; zone = 0 }
+            KeyEvent.KEYCODE_DPAD_UP -> if (sel >= cols) go(sel - cols) else { if (chips.isEmpty() && !bioOn || ev.repeatCount > 0) return ev.repeatCount > 0; zone = 0 }
             KeyEvent.KEYCODE_DPAD_DOWN -> if (sel / cols < (items.size - 1) / cols) go(sel + cols)
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_PAGE_DOWN -> go(sel + cols * 2)
             KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_PAGE_UP -> go(sel - cols * 2)
             else -> {
                 val i = items.getOrNull(sel) ?: return false
                 if (ev.repeatCount > 0) return CanvasScreen.isOk(code) || CanvasScreen.isPlay(code)
-                if (code == KeyEvent.KEYCODE_MENU) act.quick(s, i, null) { refreshVisible() }
+                if (code == KeyEvent.KEYCODE_MENU) act.quick(s, i, null) { if (mine) reload() else refreshVisible() }
                 else if (CanvasScreen.isOk(code)) { if (list.isNotEmpty()) playFrom(i) else act.open(i) }
                 else if (CanvasScreen.isPlay(code)) { if (list.isNotEmpty()) playFrom(i) else act.playAny(i) }
                 else return false
@@ -656,14 +747,15 @@ class GridBody(s: CanvasScreen, private val title: String, private val section: 
     override fun held(): Item? = if (zone == 1 && mode == 0) items.getOrNull(sel) else null
 
     override fun back(): Boolean {
+        if (reading != null) { reading = null; s.invalidate(); return true }
         if (zone == 2) { zone = 1; return true }
         if (zone == 1 && sel >= cols * 3) { go(0); return true }
         return false
     }
 }
 
-class GridScreen(a: MainActivity, title: String, path: String, list: String = "", mode: Int = 0, photo: String = "") : CanvasScreen(a) {
-    private val g = GridBody(this, title, null, path, 40f, list, mode, photo)
+class GridScreen(a: MainActivity, title: String, path: String, list: String = "", mode: Int = 0, photo: String = "", bio: String = "") : CanvasScreen(a) {
+    private val g = GridBody(this, title, null, path, 40f, list, mode, photo, bio)
     override fun onShow() { super.onShow(); g.show() }
     override fun paint(c: Canvas, dt: Float, now: Long) = g.draw(c, dt, now, true)
     override fun key(code: Int, ev: KeyEvent) = g.key(code, ev) || code in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT
@@ -742,6 +834,11 @@ class SearchBody(s: CanvasScreen) : Body(s) {
             c.drawText(t, x + (w - p.measureText(t)) / 2, y + 41, p)
         }
         if (q.isNotEmpty() && res.isEmpty()) c.drawText(if (busyQ) "Searching…" else "Not in Plex. Request it with the button on the left.", 580f, 190f, Kit.bodyDim)
+        if (q.isEmpty()) {
+            Icons.draw(c, "Search", 600f, 178f, Kit.DIM, 1f)
+            c.drawText("Search your films, shows and music", 640f, 190f, Kit.head)
+            c.drawText("Results appear as you type. Not here? Request it with the button on the left.", 580f, 240f, Kit.bodyDim)
+        }
         c.save(); c.clipRect(540f, 110f, Kit.W, Kit.H)
         val a = (sy.v / rowH).toInt().coerceAtLeast(0); val b = ((sy.v + 950) / rowH).toInt()
         for (r in a..b) for (n in 0 until cols) {

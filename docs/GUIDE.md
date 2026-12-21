@@ -47,10 +47,12 @@ Home opens instantly from a saved copy, then refreshes. Everything else is reach
 | More choices for a title (seen, My list, go to show…) | **☰** on it |
 | Mark a title seen or not seen | Hold **OK** |
 | Open the menu of libraries | **Left** from the edge, or **Back** |
-| Move or hide a Home row | **☰** on a title in that row |
+| Move or hide a Home row, or pin it to the menu of libraries | **☰** on a title in that row |
 | Move or hide a library | **☰** on it in the libraries menu |
 | Reach Refresh and Settings | **Up** from the top of a page (beside the clock) |
 | Jump through a library A to Z | **Right** from the last column |
+
+**My list** holds only what you add (**☰** on a title → Add to My list) and keeps it until you take it off, watched or not. Pinned to the menu, it always shows the list as it is now.
 
 **Home** has Continue watching, then rows such as New, Just released, Top rated and genres for each library. **Settings → Home & libraries** sets the start page, the banner, the Continue watching pictures, which libraries show, and **Home rows** (puts the usual rows back).
 
@@ -58,7 +60,7 @@ Home opens instantly from a saved copy, then refreshes. Everything else is reach
 
 **Search** shows results as you type, from a list of your titles kept on the device. If something new doesn't turn up, use **Settings → Home & libraries → Rebuild search list**.
 
-**Film and show pages** show the scores (IMDb, Rotten Tomatoes critics and audience, TMDB), the episodes, then the cast; pick an actor to see what else of theirs you have. Long descriptions open in a reader, the show's theme plays quietly, and you can rate with stars (saved to Plex).
+**Film and show pages** show the scores (IMDb, Rotten Tomatoes critics and audience, TMDB), the episodes, then the cast (on a season, the cast of the episode you have highlighted). Pick an actor for their page: their photo, when and where they were born, the start of their life story (**Up**, then **OK** to read it all) and everything of theirs you have. The life story comes from Plex's online catalogue, only when you open an actor. Long descriptions open in a reader, the show's theme plays quietly, and you can rate with stars (saved to Plex).
 
 **Classic look** (Settings → Look → Style): each page takes its colour from the title, films and shows show their logo, and show pages open on a Show tab with the seasons as posters. Choosing Vybe again puts your own settings back.
 
@@ -89,7 +91,7 @@ Vybe plays the file directly wherever it can. When the server has to help, the p
 
 **Also while playing:** playback speed (0.75× to 2×), a sleep timer, and **Stats for nerds** (direct play or converted, codecs, resolution, HDR, dropped frames, buffer and download speed). The clock shows top right while paused or with the controls open.
 
-**Frame-rate matching** (Settings → Playing) switches the TV to each film's frame rate for smoother motion. On Fire TV it also needs *Match Original Frame Rate* turned on in the Fire TV display settings.
+**Frame-rate matching** (Settings → Playing) switches the TV to each film's frame rate for smoother motion. On Fire TV it also needs *Match Original Frame Rate* turned on in the Fire TV display settings. After a switch Vybe waits for the TV's sound to come back before the film starts; if the TV doesn't bring it back, Vybe puts the TV back to its usual rate and carries on from the same spot.
 
 ## Music and pictures
 

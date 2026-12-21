@@ -48,6 +48,7 @@ object Icons {
             "Tv" -> { c.drawRoundRect(-16f, -12f, 16f, 9f, 4f, 4f, line); c.drawLine(-7f, 15f, 7f, 15f, line) }
             "Music" -> { c.drawLine(4f, 8f, 4f, -14f, line); c.drawLine(4f, -14f, 13f, -10f, line); c.drawCircle(-1f, 9f, 5f, fill) }
             "Photo" -> { c.drawRoundRect(-15f, -12f, 15f, 12f, 4f, 4f, line); c.drawPath(hill, fill); c.drawCircle(7f, -5f, 2.6f, fill) }
+            "Playlist" -> { for (d in -1..0) c.drawLine(-15f, d * 9f - 4f, 9f, d * 9f - 4f, line); c.drawLine(-15f, 14f, -1f, 14f, line); c.drawPath(android.graphics.Path().apply { moveTo(5f, 5f); lineTo(16f, 11.5f); lineTo(5f, 18f); close() }, fill) }
             "List" -> for (d in -1..1) { c.drawCircle(-12f, d * 8f, 2f, fill); c.drawLine(-5f, d * 8f, 14f, d * 8f, line) }
             "Menu" -> for (d in -1..1) c.drawCircle(d * 14f, 0f, 4.2f, fill)
             "Restart" -> { c.save(); c.scale(-1f, 1f); c.drawArc(-15f, -15f, 15f, 15f, -60f, 290f, false, line); c.drawPath(arrow, fill); c.restore(); c.drawPath(small, fill) }

@@ -34,7 +34,7 @@ class Media {
 
 class Marker { var type = ""; var start = 0L; var end = 0L; var final = false }
 class Chapter { var start = 0L; var title = ""; var thumb = "" }
-class Role { var id = ""; var name = ""; var role = ""; var thumb = "" }
+class Role { var id = ""; var name = ""; var role = ""; var thumb = ""; /** Plex's own id for the person, for their life story (Bio). */ var key = "" }
 
 class Item {
     var id = ""; var key = ""; var type = ""; var title = ""; var summary = ""; var thumb = ""; var art = ""; var theme = ""
@@ -364,7 +364,7 @@ object Plex {
                 "Chapter" -> r.arr { val c = Chapter(); r.obj { k -> when (k) { "startTimeOffset" -> c.start = r.long(); "tag" -> c.title = r.str(); "thumb" -> c.thumb = r.str(); else -> r.skipValue() } }; i.chapters.add(c) }
                 "Role" -> r.arr {
                     val p = Role()
-                    r.obj { k -> when (k) { "id" -> p.id = r.str(); "tag" -> p.name = r.str(); "role" -> p.role = r.str(); "thumb" -> p.thumb = r.str(); else -> r.skipValue() } }
+                    r.obj { k -> when (k) { "id" -> p.id = r.str(); "tag" -> p.name = r.str(); "role" -> p.role = r.str(); "thumb" -> p.thumb = r.str(); "tagKey" -> p.key = r.str(); else -> r.skipValue() } }
                     i.roles.add(p)
                 }
                 "Genre" -> r.arr { r.obj { k -> if (k == "tag") i.genres.add(r.str()) else r.skipValue() } }
@@ -380,6 +380,9 @@ object Plex {
         }
         // Plex names some shows "Acapulco (2021)"; the year is shown beside the title anyway, so drop it from the name.
         if (i.year > 0 && (i.type == "show" || i.type == "movie")) YEAR_TAIL.find(i.title)?.let { i.title = i.title.substring(0, it.range.first) }
+        // ...and the same show's name on its episodes and seasons, so Home doesn't say "Dark Matter (2024)".
+        if (i.type == "episode") YEAR_TAIL.find(i.grandTitle)?.let { i.grandTitle = i.grandTitle.substring(0, it.range.first) }
+        if (i.type == "season") YEAR_TAIL.find(i.parentTitle)?.let { i.parentTitle = i.parentTitle.substring(0, it.range.first) }
         return i
     }
     private val YEAR_TAIL = Regex("""\s+\((19|20)\d\d\)$""")

@@ -746,7 +746,6 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         if (!trailer && part != null) {
             if (item.isEpisode) l.add("Episodes  ›" to { episodes(item.parentId) })
             l.add("Picture  ›" to { pictureMenu() })
-            if (item.isEpisode || item.roles.isNotEmpty()) l.add("Cast" to { openCast() })
             l.add("Sleep timer\t${Sleep.label()}  ›" to { sleepMenu() })
             l.add("Speed\t${speedName(speed)}  ›" to { speedMenu() })
             l.add("Stats for nerds\t${if (nerd) "On" else "Off"}" to { nerd = !nerd; P.edit().putBoolean("nerdStats", nerd).apply(); stay() })
@@ -846,8 +845,6 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         fill(item.roles)
         if (item.isEpisode) Plex.load(Plex.full(item.grandId)) { p -> fill((p.items.firstOrNull()?.roles ?: emptyList<Role>()) + item.roles); invalidate() }
     }
-    /** ☰ Cast: the cast row under the bar. */
-    private fun openCast() { loadCast(); ctl = true; ctlRow = 3; castAt = 0; peek(HOLD) }
 
     /** The cast as round pictures with names, in the same place as the chapters. */
     private fun drawCast(c: Canvas, top: Float, dt: Float): Boolean {

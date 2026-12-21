@@ -552,6 +552,10 @@ class AboutScreen(a: MainActivity) : CanvasScreen(a) {
     /** Only what is new in this version. */
     private val news = listOf(
         "Beta: this is a test version that sits next to the normal Vybe. It has its own sign-in and settings.",
+        "Actor pages show who they are: a big photo, born, age and birthplace, and the start of their life story (Up then OK to read it all). It comes from Plex's online catalogue only when you open an actor (a few KB).",
+        "Cast is no longer in the player's ☰ menu: press Down while playing to reach it.",
+        "Tidier look: Playlists sits with the libraries in the side menu (with its own icon), the page behind the menu is dimmed more, pages opened from the menu don't repeat their name, Search explains itself before you type, and show names on episodes drop a trailing year like \"(2024)\".",
+        "My list pinned to the side menu now always matches your list (it used to keep the titles it had when you pinned it). Titles only go on when you choose Add to My list and only come off when you choose Take off My list.",
         "New playback engine (Media3 1.11). Jumps in MKV files use the video's own index points, and playback is scheduled more efficiently, which should use a little less power.",
         "Also has everything in 2.6.5: films wait for the TV's sound after a frame-rate switch (and go back to the usual rate if it never comes), and on a show's page the Cast row shows who is in the highlighted episode.")
     private val texts = news.map { Kit.para(it, Kit.body, minOf(1640, (Kit.W - 2 * Kit.M).toInt()), 4) }
