@@ -59,6 +59,8 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     private var copyVideo = true
     private var sid = UUID.randomUUID().toString()
     private var dead = false; private var started = false; private var firstFrame = false
+    // The TV was switched to the film's rate for this start; noRate = it went wrong once, play this film at the usual rate.
+    private var rateOn = false; private var noRate = false; private var slowFrom = 0L; private var slowPos = 0L; private var seeked = false
     private var message = ""
     private val born = SystemClock.uptimeMillis()
 
@@ -243,9 +245,9 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         val p = player ?: return
         tracksDone = false
         p.setMediaItem(if (transcoding) hls() else direct(), at)
-        if (Opt.matchRate && !trailer) {
+        if (Opt.matchRate && !trailer && !noRate) {
             val id = Rate.pick(act, part?.streams?.firstOrNull { it.type == 1 }?.frameRate ?: 0f)
-            if (id != 0) { buffering = true; invalidate(); Rate.switch(act, id) { if (!dead && player === p) go(p, at) }; return }
+            if (id != 0) { rateOn = true; buffering = true; invalidate(); Rate.switch(act, id) { if (!dead && player === p) go(p, at) }; return }
         }
         go(p, at)
     }
@@ -309,6 +311,28 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         return true
     }
 
+    /**
+     * Sometimes the TV doesn't bring its sound back after switching to the film's rate. With no sound
+     * device the film crawls at about half speed with constant buffering (and no sound). If the first
+     * 6 s after the switch play much slower than real time, put the TV back to its usual mode (the
+     * sound returns) and carry on from the same spot at the usual rate.
+     */
+    private val slowCheck = Runnable {
+        val p = player
+        if (dead || p == null || !rateOn || seeked || !p.playWhenReady) return@Runnable
+        val wall = SystemClock.uptimeMillis() - slowFrom; val played = pos() - slowPos
+        if (played >= wall * 7 / 10) return@Runnable
+        Logs.note("rate switch: only $played ms played in $wall ms, TV sound didn't come back: back to the usual rate")
+        val at = pos(); rateOn = false; noRate = true
+        p.stop(); buffering = true; invalidate()
+        Rate.reset(act)
+        App.ui.postDelayed({ if (!dead && player === p) start(at) }, 2500)
+    }
+
+    override fun onPositionDiscontinuity(o: Player.PositionInfo, n: Player.PositionInfo, reason: Int) {
+        if (reason == Player.DISCONTINUITY_REASON_SEEK) seeked = true
+    }
+
     // ---- player events ----
 
     override fun onPlayerError(error: PlaybackException) {
@@ -330,6 +354,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
     override fun onCues(g: CueGroup) { subs.setCues(g.cues) }
     override fun onRenderedFirstFrame() {
         if (!firstFrame) { firstFrame = true; Logs.note("first frame after ${SystemClock.uptimeMillis() - born} ms, transcoding=$transcoding") }
+        if (rateOn && slowFrom == 0L) { slowFrom = SystemClock.uptimeMillis(); slowPos = pos(); seeked = false; App.ui.postDelayed(slowCheck, 6000) }
         invalidate()
     }
 
@@ -598,7 +623,7 @@ class PlayerScreen(a: MainActivity, private var item: Item, private val resume: 
         App.ui.removeCallbacks(saverTick)
         report("stopped")
         dead = true
-        App.ui.removeCallbacks(tick); App.ui.removeCallbacks(commit); App.ui.removeCallbacks(redraw); App.ui.removeCallbacks(giveUp); App.ui.removeCallbacks(stuck)
+        App.ui.removeCallbacks(tick); App.ui.removeCallbacks(commit); App.ui.removeCallbacks(redraw); App.ui.removeCallbacks(giveUp); App.ui.removeCallbacks(stuck); App.ui.removeCallbacks(slowCheck)
         if (transcoding) Plex.fire("/video/:/transcode/universal/stop?session=$sid")
         Night.release()
         player?.removeListener(this); player?.release(); player = null

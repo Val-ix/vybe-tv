@@ -551,9 +551,8 @@ class AboutScreen(a: MainActivity) : CanvasScreen(a) {
         "While playing: Left/Right seek, Down for the control bar, Down again for the cast, Down again for chapters, ☰ for everything else.")
     /** Only what is new in this version. */
     private val news = listOf(
-        "The guide is now in the app: Settings, Updates & help, Guide. It covers signing in, the remote's buttons, every setting, the doorbell, and fixes for common problems. Up and Down scroll, Back closes.",
-        "Seasonal films: a row of Christmas films on Home from 1 to 26 December, Halloween films in October and Valentine's films from 1 to 14 February. It finds them by itself (a holiday collection, or the title) without any background work. It's off to begin with: turn it on in Settings, Home & libraries.",
-        "Lighter in the background: the search list is only fetched again when something on the server has changed, instead of twice a day. Leaving Vybe no longer reloads Home in the background.")
+        "Fixed: with Match the TV to each film's frame rate on, a film could sometimes start with no sound. After the TV switches rate, Vybe now waits for the TV's sound to come back before it starts playing, and if the TV's sound doesn't come back at all, Vybe puts the TV back to its usual rate and carries on from the same spot.",
+        "On a show's page, the Cast row now shows who is in the episode you have highlighted, everyone listed rather than the first 20. The Show tab still lists the whole show's main cast.")
     private val texts = news.map { Kit.para(it, Kit.body, minOf(1640, (Kit.W - 2 * Kit.M).toInt()), 4) }
     private val sy = Glide()
     private val tall: Float
